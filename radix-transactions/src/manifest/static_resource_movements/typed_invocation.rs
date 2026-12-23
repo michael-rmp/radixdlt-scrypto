@@ -750,6 +750,10 @@ define_manifest_typed_invocation! {
                 ValidatorApplyRewardManifestInput,
                 VALIDATOR_APPLY_REWARD_IDENT,
             ),
+            Jail => (
+                ValidatorJailManifestInput,
+                VALIDATOR_JAIL_IDENT,
+            ),
         },
         direct_methods: {}
     },

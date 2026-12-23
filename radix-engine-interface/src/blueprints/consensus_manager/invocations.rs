@@ -608,6 +608,23 @@ pub struct ValidatorApplyRewardManifestInput {
 
 pub type ValidatorApplyRewardOutput = ();
 
+pub const VALIDATOR_JAIL_IDENT: &str = "jail";
+
+/// Jails the validator: it gets unregistered and leaves the active validator set at the next epoch
+/// change. Only callable by the Consensus Manager (outer object) during an epoch change.
+#[derive(Debug, Clone, Eq, PartialEq, Sbor)]
+pub struct ValidatorJailInput {
+    /// The *concluded* epoch's number. Informational-only.
+    pub epoch: Epoch,
+    /// The number of consecutive epochs without any successful proposal. Informational-only.
+    pub epochs_without_proposal: u64,
+}
+
+pub type ValidatorJailManifestInput = ValidatorJailInput;
+
+/// Whether the validator was registered before, i.e. whether it actually got jailed.
+pub type ValidatorJailOutput = bool;
+
 pub const VALIDATOR_LOCK_OWNER_STAKE_UNITS_IDENT: &str = "lock_owner_stake_units";
 
 #[derive(Debug, Eq, PartialEq, ScryptoSbor)]

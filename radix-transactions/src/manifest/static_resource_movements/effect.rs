@@ -177,6 +177,7 @@ no_output_static_invocation_resources_output_impl![
     ValidatorStartUnlockOwnerStakeUnitsManifestInput,
     ValidatorApplyEmissionManifestInput,
     ValidatorApplyRewardManifestInput,
+    ValidatorJailManifestInput,
     // Identity
     IdentityCreateAdvancedManifestInput,
     // AccountLocker

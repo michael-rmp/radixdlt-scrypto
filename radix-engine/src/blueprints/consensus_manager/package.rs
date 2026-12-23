@@ -19,6 +19,17 @@ impl ConsensusManagerNativePackage {
         PackageDefinition { blueprints }
     }
 
+    /// The package definition including validator jailing (used by the protocol update which
+    /// introduces it - the original [`Self::definition`] is used at genesis).
+    pub fn jailing_definition() -> PackageDefinition {
+        let blueprints = indexmap!(
+            CONSENSUS_MANAGER_BLUEPRINT.to_string() => ConsensusManagerBlueprint::jailing_definition(),
+            VALIDATOR_BLUEPRINT.to_string() => ValidatorBlueprint::jailing_definition(),
+        );
+
+        PackageDefinition { blueprints }
+    }
+
     pub fn invoke_export<Y: SystemApi<RuntimeError>>(
         export_name: &str,
         input: &IndexedScryptoValue,
@@ -36,6 +47,7 @@ impl ConsensusManagerNativePackage {
                     input.initial_config,
                     input.initial_time_ms,
                     input.initial_current_leader,
+                    false,
                     api,
                 )?;
                 Ok(IndexedScryptoValue::from_typed(&rtn))
@@ -88,6 +100,7 @@ impl ConsensusManagerNativePackage {
                     input.round,
                     input.proposer_timestamp_ms,
                     input.leader_proposal_history,
+                    false,
                     api,
                 )?;
 
@@ -302,6 +315,77 @@ impl ConsensusManagerSecondsPrecisionNativeCode {
                     api,
                 )?;
 
+                Ok(IndexedScryptoValue::from_typed(&rtn))
+            }
+            _ => Err(RuntimeError::ApplicationError(
+                ApplicationError::ExportDoesNotExist(export_name.to_string()),
+            )),
+        }
+    }
+}
+
+/// The native code introducing validator jailing (see [`crate::blueprints::consensus_manager::ValidatorJailingSubstate`]).
+/// It only covers the exports whose behaviour changes; all other exports stay on the previous code.
+pub struct ConsensusManagerJailingNativeCode;
+
+impl ConsensusManagerJailingNativeCode {
+    /// The exports (of both blueprints of the package) which are served by this code.
+    pub const EXPORTS: [&'static str; 4] = [
+        CONSENSUS_MANAGER_CREATE_IDENT,
+        CONSENSUS_MANAGER_NEXT_ROUND_IDENT,
+        VALIDATOR_REGISTER_IDENT,
+        VALIDATOR_JAIL_IDENT,
+    ];
+
+    pub fn invoke_export<Y: SystemApi<RuntimeError>>(
+        export_name: &str,
+        input: &IndexedScryptoValue,
+        api: &mut Y,
+    ) -> Result<IndexedScryptoValue, RuntimeError> {
+        match export_name {
+            CONSENSUS_MANAGER_CREATE_IDENT => {
+                let input: ConsensusManagerCreateInput = input.as_typed().map_err(|e| {
+                    RuntimeError::ApplicationError(ApplicationError::InputDecodeError(e))
+                })?;
+                let rtn = ConsensusManagerBlueprint::create(
+                    input.validator_owner_token_address,
+                    input.component_address,
+                    input.initial_epoch,
+                    input.initial_config,
+                    input.initial_time_ms,
+                    input.initial_current_leader,
+                    true,
+                    api,
+                )?;
+                Ok(IndexedScryptoValue::from_typed(&rtn))
+            }
+            CONSENSUS_MANAGER_NEXT_ROUND_IDENT => {
+                let input: ConsensusManagerNextRoundInput = input.as_typed().map_err(|e| {
+                    RuntimeError::ApplicationError(ApplicationError::InputDecodeError(e))
+                })?;
+                let rtn = ConsensusManagerBlueprint::next_round(
+                    input.round,
+                    input.proposer_timestamp_ms,
+                    input.leader_proposal_history,
+                    true,
+                    api,
+                )?;
+
+                Ok(IndexedScryptoValue::from_typed(&rtn))
+            }
+            VALIDATOR_REGISTER_IDENT => {
+                let _input: ValidatorRegisterInput = input.as_typed().map_err(|e| {
+                    RuntimeError::ApplicationError(ApplicationError::InputDecodeError(e))
+                })?;
+                let rtn = ValidatorBlueprint::register_with_jailing(api)?;
+                Ok(IndexedScryptoValue::from_typed(&rtn))
+            }
+            VALIDATOR_JAIL_IDENT => {
+                let input: ValidatorJailInput = input.as_typed().map_err(|e| {
+                    RuntimeError::ApplicationError(ApplicationError::InputDecodeError(e))
+                })?;
+                let rtn =
+                    ValidatorBlueprint::jail(input.epoch, input.epochs_without_proposal, api)?;
                 Ok(IndexedScryptoValue::from_typed(&rtn))
             }
             _ => Err(RuntimeError::ApplicationError(

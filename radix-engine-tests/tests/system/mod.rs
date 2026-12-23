@@ -87,6 +87,7 @@ mod transaction_limits;
 mod transaction_runtime;
 mod transaction_tracker;
 mod typed_substate_layout;
+mod validator_jailing;
 mod vault;
 mod vault_burn;
 mod vault_freeze;

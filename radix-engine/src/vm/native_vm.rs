@@ -3,7 +3,8 @@ use crate::blueprints::access_controller::v2::*;
 use crate::blueprints::account::AccountBlueprintCuttlefishExtension;
 use crate::blueprints::account::{AccountBlueprintBottlenoseExtension, AccountNativePackage};
 use crate::blueprints::consensus_manager::{
-    ConsensusManagerNativePackage, ConsensusManagerSecondsPrecisionNativeCode,
+    ConsensusManagerJailingNativeCode, ConsensusManagerNativePackage,
+    ConsensusManagerSecondsPrecisionNativeCode,
 };
 use crate::blueprints::identity::IdentityNativePackage;
 use crate::blueprints::identity::IdentityV1MinorVersion;
@@ -156,6 +157,9 @@ impl<I: VmInvoke> VmInvoke for NativeVmInstance<I> {
                             input,
                             api,
                         )
+                    }
+                    NativeCodeId::ConsensusManagerCode3 => {
+                        ConsensusManagerJailingNativeCode::invoke_export(export_name, input, api)
                     }
                     NativeCodeId::IdentityCode1 => IdentityNativePackage::invoke_export(
                         export_name,

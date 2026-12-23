@@ -92,6 +92,7 @@ macro_rules! declare_native_blueprint_state {
                     field_type: $field_type:tt
                     $(, condition: $field_condition:expr)?
                     $(, transience: $field_transience:expr)?
+                    $(, extended_schema_only: $field_extended_schema_only:expr)?
                     $(,)? // Optional trailing comma
                 }
             ),*
@@ -195,21 +196,43 @@ macro_rules! declare_native_blueprint_state {
                 pub struct [<$blueprint_ident StateSchemaInit>];
 
                 impl [<$blueprint_ident StateSchemaInit>] {
+                    /// Creates the schema of the blueprint state, without the fields which are
+                    /// marked as `extended_schema_only` (i.e. fields added by a protocol update,
+                    /// which must not be part of the original schema).
                     pub fn create_schema_init(
                         type_aggregator: &mut TypeAggregator<ScryptoCustomTypeKind>,
                     ) -> BlueprintStateSchemaInit {
+                        Self::create_schema_init_internal(type_aggregator, false)
+                    }
+
+                    /// Creates the schema of the blueprint state, including the fields which are
+                    /// marked as `extended_schema_only`.
+                    #[allow(dead_code)]
+                    pub fn create_extended_schema_init(
+                        type_aggregator: &mut TypeAggregator<ScryptoCustomTypeKind>,
+                    ) -> BlueprintStateSchemaInit {
+                        Self::create_schema_init_internal(type_aggregator, true)
+                    }
+
+                    fn create_schema_init_internal(
+                        type_aggregator: &mut TypeAggregator<ScryptoCustomTypeKind>,
+                        include_extended_schema_only_fields: bool,
+                    ) -> BlueprintStateSchemaInit {
                         let mut fields = vec![];
                         $(
-                            fields.push(FieldSchema {
-                                field: map_type_ref!(
-                                    $blueprint_ident,
-                                    type_aggregator,
-                                    $field_type,
-                                    [<$blueprint_ident $field_ident FieldPayload>],
-                                ),
-                                condition: optional_or_fallback!($({ $field_condition })?, { Condition::Always }),
-                                transience: optional_or_fallback!($({ $field_transience})?, { FieldTransience::NotTransient }),
-                            });
+                            let extended_schema_only: bool = optional_or_fallback!($({ $field_extended_schema_only })?, { false });
+                            if include_extended_schema_only_fields || !extended_schema_only {
+                                fields.push(FieldSchema {
+                                    field: map_type_ref!(
+                                        $blueprint_ident,
+                                        type_aggregator,
+                                        $field_type,
+                                        [<$blueprint_ident $field_ident FieldPayload>],
+                                    ),
+                                    condition: optional_or_fallback!($({ $field_condition })?, { Condition::Always }),
+                                    transience: optional_or_fallback!($({ $field_transience})?, { FieldTransience::NotTransient }),
+                                });
+                            }
                         )*
                         let collections = vec![
                             $(

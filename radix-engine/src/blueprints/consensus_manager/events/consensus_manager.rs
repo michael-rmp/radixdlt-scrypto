@@ -18,3 +18,13 @@ pub struct EpochChangeEvent {
     /// of the total stake (in the *new* epoch's validator set).
     pub significant_protocol_update_readiness: IndexMap<String, Decimal>,
 }
+
+/// Emitted when validators fulfilled the jailing criteria, but could not be jailed, because the
+/// jailing limits (maximum jailed stake, minimum number of registered validators) were reached.
+#[derive(Debug, Clone, ScryptoSbor, ScryptoEvent, PartialEq, Eq)]
+pub struct ValidatorJailingLimitReachedEvent {
+    /// The *concluded* epoch's number.
+    pub epoch: Epoch,
+    /// The number of validators which fulfilled the jailing criteria, but were not jailed.
+    pub skipped_validators: u32,
+}

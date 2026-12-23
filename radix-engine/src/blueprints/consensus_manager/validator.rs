@@ -215,7 +215,17 @@ enum UpdateSecondaryIndex {
 pub struct ValidatorBlueprint;
 
 impl ValidatorBlueprint {
+    /// The original (Babylon) blueprint definition.
     pub fn definition() -> BlueprintDefinitionInit {
+        Self::definition_internal(false)
+    }
+
+    /// The blueprint definition including the `jail` method and the jailing event.
+    pub fn jailing_definition() -> BlueprintDefinitionInit {
+        Self::definition_internal(true)
+    }
+
+    fn definition_internal(with_jailing: bool) -> BlueprintDefinitionInit {
         let mut aggregator = TypeAggregator::<ScryptoCustomTypeKind>::new();
 
         let feature_set = ValidatorFeatureSet::all_features();
@@ -482,7 +492,23 @@ impl ValidatorBlueprint {
             },
         );
 
-        let event_schema = event_schema! {
+        if with_jailing {
+            functions.insert(
+                VALIDATOR_JAIL_IDENT.to_string(),
+                FunctionSchemaInit {
+                    receiver: Some(ReceiverInfo::normal_ref_mut()),
+                    input: TypeRef::Static(
+                        aggregator.add_child_type_and_descendents::<ValidatorJailInput>(),
+                    ),
+                    output: TypeRef::Static(
+                        aggregator.add_child_type_and_descendents::<ValidatorJailOutput>(),
+                    ),
+                    export: VALIDATOR_JAIL_IDENT.to_string(),
+                },
+            );
+        }
+
+        let mut event_schema = event_schema! {
             aggregator,
             [
                 RegisterValidatorEvent,
@@ -496,8 +522,47 @@ impl ValidatorBlueprint {
                 ValidatorRewardAppliedEvent
             ]
         };
+        if with_jailing {
+            event_schema.event_schema.insert(
+                ValidatorJailedEvent::EVENT_NAME.to_string(),
+                TypeRef::Static(
+                    aggregator.add_child_type_and_descendents::<ValidatorJailedEvent>(),
+                ),
+            );
+        }
 
         let schema = generate_full_schema(aggregator);
+
+        let mut method_auth = roles_template! {
+            methods {
+                VALIDATOR_UNSTAKE_IDENT => MethodAccessibility::Public;
+                VALIDATOR_CLAIM_XRD_IDENT => MethodAccessibility::Public;
+                VALIDATOR_STAKE_IDENT => MethodAccessibility::Public;
+                VALIDATOR_ACCEPTS_DELEGATED_STAKE_IDENT => MethodAccessibility::Public;
+                VALIDATOR_TOTAL_STAKE_XRD_AMOUNT_IDENT => MethodAccessibility::Public;
+                VALIDATOR_TOTAL_STAKE_UNIT_SUPPLY_IDENT => MethodAccessibility::Public;
+                VALIDATOR_GET_REDEMPTION_VALUE_IDENT => MethodAccessibility::Public;
+                VALIDATOR_STAKE_AS_OWNER_IDENT => [OWNER_ROLE];
+                VALIDATOR_REGISTER_IDENT => [OWNER_ROLE];
+                VALIDATOR_UNREGISTER_IDENT => [OWNER_ROLE];
+                VALIDATOR_UPDATE_KEY_IDENT => [OWNER_ROLE];
+                VALIDATOR_UPDATE_FEE_IDENT => [OWNER_ROLE];
+                VALIDATOR_LOCK_OWNER_STAKE_UNITS_IDENT => [OWNER_ROLE];
+                VALIDATOR_START_UNLOCK_OWNER_STAKE_UNITS_IDENT => [OWNER_ROLE];
+                VALIDATOR_FINISH_UNLOCK_OWNER_STAKE_UNITS_IDENT => [OWNER_ROLE];
+                VALIDATOR_UPDATE_ACCEPT_DELEGATED_STAKE_IDENT => [OWNER_ROLE];
+                VALIDATOR_SIGNAL_PROTOCOL_UPDATE_READINESS_IDENT => [OWNER_ROLE];
+                VALIDATOR_GET_PROTOCOL_UPDATE_READINESS_IDENT => MethodAccessibility::OuterObjectOnly;
+                VALIDATOR_APPLY_EMISSION_IDENT => MethodAccessibility::OuterObjectOnly;
+                VALIDATOR_APPLY_REWARD_IDENT => MethodAccessibility::OuterObjectOnly;
+            }
+        };
+        if with_jailing {
+            method_auth.methods.insert(
+                MethodKey::new(VALIDATOR_JAIL_IDENT),
+                MethodAccessibility::OuterObjectOnly,
+            );
+        }
 
         BlueprintDefinitionInit {
             blueprint_type: BlueprintType::Inner {
@@ -518,40 +583,68 @@ impl ValidatorBlueprint {
             royalty_config: PackageRoyaltyConfig::default(),
             auth_config: AuthConfig {
                 function_auth: FunctionAuth::AllowAll,
-                method_auth: MethodAuthTemplate::StaticRoleDefinition(roles_template! {
-                    methods {
-                        VALIDATOR_UNSTAKE_IDENT => MethodAccessibility::Public;
-                        VALIDATOR_CLAIM_XRD_IDENT => MethodAccessibility::Public;
-                        VALIDATOR_STAKE_IDENT => MethodAccessibility::Public;
-                        VALIDATOR_ACCEPTS_DELEGATED_STAKE_IDENT => MethodAccessibility::Public;
-                        VALIDATOR_TOTAL_STAKE_XRD_AMOUNT_IDENT => MethodAccessibility::Public;
-                        VALIDATOR_TOTAL_STAKE_UNIT_SUPPLY_IDENT => MethodAccessibility::Public;
-                        VALIDATOR_GET_REDEMPTION_VALUE_IDENT => MethodAccessibility::Public;
-                        VALIDATOR_STAKE_AS_OWNER_IDENT => [OWNER_ROLE];
-                        VALIDATOR_REGISTER_IDENT => [OWNER_ROLE];
-                        VALIDATOR_UNREGISTER_IDENT => [OWNER_ROLE];
-                        VALIDATOR_UPDATE_KEY_IDENT => [OWNER_ROLE];
-                        VALIDATOR_UPDATE_FEE_IDENT => [OWNER_ROLE];
-                        VALIDATOR_LOCK_OWNER_STAKE_UNITS_IDENT => [OWNER_ROLE];
-                        VALIDATOR_START_UNLOCK_OWNER_STAKE_UNITS_IDENT => [OWNER_ROLE];
-                        VALIDATOR_FINISH_UNLOCK_OWNER_STAKE_UNITS_IDENT => [OWNER_ROLE];
-                        VALIDATOR_UPDATE_ACCEPT_DELEGATED_STAKE_IDENT => [OWNER_ROLE];
-                        VALIDATOR_SIGNAL_PROTOCOL_UPDATE_READINESS_IDENT => [OWNER_ROLE];
-                        VALIDATOR_GET_PROTOCOL_UPDATE_READINESS_IDENT => MethodAccessibility::OuterObjectOnly;
-                        VALIDATOR_APPLY_EMISSION_IDENT => MethodAccessibility::OuterObjectOnly;
-                        VALIDATOR_APPLY_REWARD_IDENT => MethodAccessibility::OuterObjectOnly;
-                    }
-                }),
+                method_auth: MethodAuthTemplate::StaticRoleDefinition(method_auth),
             },
         }
     }
 
     pub fn register<Y: SystemApi<RuntimeError>>(api: &mut Y) -> Result<(), RuntimeError> {
-        Self::register_update(true, api)
+        Self::register_update(true, api)?;
+        Ok(())
     }
 
     pub fn unregister<Y: SystemApi<RuntimeError>>(api: &mut Y) -> Result<(), RuntimeError> {
-        Self::register_update(false, api)
+        Self::register_update(false, api)?;
+        Ok(())
+    }
+
+    /// `register`, with validator jailing enabled: registers the validator (also releasing it if
+    /// it was jailed), or - if it is already registered - resets its counter of consecutive epochs
+    /// without any successful proposal, so that it does not get jailed.
+    pub fn register_with_jailing<Y: SystemApi<RuntimeError>>(
+        api: &mut Y,
+    ) -> Result<(), RuntimeError> {
+        let newly_registered = Self::register_update(true, api)?;
+
+        let validator_address: ComponentAddress =
+            ComponentAddress::new_or_panic(api.actor_get_node_id(ACTOR_REF_GLOBAL)?.into());
+        let handle = api.actor_open_field(
+            ACTOR_STATE_OUTER_OBJECT,
+            ConsensusManagerField::Jailing.field_index(),
+            LockFlags::MUTABLE,
+        )?;
+        let mut jailing = api
+            .field_read_typed::<ConsensusManagerJailingFieldPayload>(handle)?
+            .fully_update_and_into_latest_version();
+        if jailing.clear_validator(&validator_address, newly_registered) {
+            api.field_write_typed(
+                handle,
+                &ConsensusManagerJailingFieldPayload::from_content_source(jailing),
+            )?;
+        }
+        api.field_close(handle)?;
+
+        Ok(())
+    }
+
+    /// Jails the validator, i.e. unregisters it. Only callable by the Consensus Manager.
+    /// Returns whether the validator was registered (i.e. whether it actually got jailed).
+    pub fn jail<Y: SystemApi<RuntimeError>>(
+        epoch: Epoch,
+        epochs_without_proposal: u64,
+        api: &mut Y,
+    ) -> Result<bool, RuntimeError> {
+        let jailed = Self::register_update(false, api)?;
+        if jailed {
+            Runtime::emit_event(
+                api,
+                ValidatorJailedEvent {
+                    epoch,
+                    epochs_without_proposal,
+                },
+            )?;
+        }
+        Ok(jailed)
     }
 
     pub fn stake_as_owner<Y: SystemApi<RuntimeError>>(
@@ -783,10 +876,11 @@ impl ValidatorBlueprint {
         Ok(signal.protocol_version_name)
     }
 
+    /// Updates the registration status. Returns whether the status changed.
     fn register_update<Y: SystemApi<RuntimeError>>(
         new_registered: bool,
         api: &mut Y,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<bool, RuntimeError> {
         let handle = api.actor_open_field(
             ACTOR_STATE_SELF,
             ValidatorField::State.field_index(),
@@ -798,7 +892,7 @@ impl ValidatorBlueprint {
             .fully_update_and_into_latest_version();
         // No update
         if validator.is_registered == new_registered {
-            return Ok(());
+            return Ok(false);
         }
 
         let stake_amount = {
@@ -821,7 +915,7 @@ impl ValidatorBlueprint {
             Runtime::emit_event(api, UnregisterValidatorEvent)?;
         }
 
-        Ok(())
+        Ok(true)
     }
 
     fn index_update<Y: SystemApi<RuntimeError>>(

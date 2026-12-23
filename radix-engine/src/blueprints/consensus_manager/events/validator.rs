@@ -70,3 +70,13 @@ pub struct ValidatorRewardAppliedEvent {
     /// The reward amount
     pub amount: Decimal,
 }
+
+/// Emitted when the validator gets jailed (i.e. automatically unregistered), because it did not
+/// make any successful proposal for too many consecutive epochs.
+#[derive(ScryptoSbor, ScryptoEvent, PartialEq, Eq, Debug)]
+pub struct ValidatorJailedEvent {
+    /// The *concluded* epoch's number.
+    pub epoch: Epoch,
+    /// The number of consecutive epochs without any successful proposal.
+    pub epochs_without_proposal: u64,
+}

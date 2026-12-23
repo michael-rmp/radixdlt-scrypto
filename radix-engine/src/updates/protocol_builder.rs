@@ -16,6 +16,7 @@ pub struct ProtocolSettings {
     pub cuttlefish_part2: CuttlefishPart2Settings,
     pub dugong: DugongSettings,
     pub eagle_ray: EagleRaySettings,
+    pub flounder: FlounderSettings,
 }
 
 impl ProtocolSettings {
@@ -32,6 +33,7 @@ impl ProtocolSettings {
             ProtocolVersion::CuttlefishPart2 => Box::new(self.cuttlefish_part2.create_generator()),
             ProtocolVersion::Dugong => Box::new(self.dugong.create_generator()),
             ProtocolVersion::EagleRay => Box::new(self.eagle_ray.create_generator()),
+            ProtocolVersion::Flounder => Box::new(self.flounder.create_generator()),
         }
     }
 }
@@ -58,6 +60,7 @@ impl ProtocolBuilder {
                 ),
                 dugong: DugongSettings::all_enabled_as_default_for_network(network_definition),
                 eagle_ray: EagleRaySettings::all_enabled_as_default_for_network(network_definition),
+                flounder: FlounderSettings::all_enabled_as_default_for_network(network_definition),
             },
         }
     }
@@ -107,6 +110,14 @@ impl ProtocolBuilder {
         creator: impl FnOnce(EagleRaySettings) -> EagleRaySettings,
     ) -> Self {
         self.settings.eagle_ray = creator(self.settings.eagle_ray);
+        self
+    }
+
+    pub fn configure_flounder(
+        mut self,
+        creator: impl FnOnce(FlounderSettings) -> FlounderSettings,
+    ) -> Self {
+        self.settings.flounder = creator(self.settings.flounder);
         self
     }
 

@@ -46,6 +46,11 @@ pub enum NativeCodeId {
     /// * Changes   : Add second precision time
     ConsensusManagerCode2 = 16u64,
 
+    /// * Introduced: Flounder
+    /// * Coverage  : `CONSENSUS_MANAGER_CREATE_IDENT`, `CONSENSUS_MANAGER_NEXT_ROUND_IDENT`, `VALIDATOR_REGISTER_IDENT` and `VALIDATOR_JAIL_IDENT`
+    /// * Changes   : Add automatic jailing of validators without any successful proposal
+    ConsensusManagerCode3 = 27u64,
+
     /// * Introduced: Babylon
     /// * Coverage  : All account blueprints
     /// * Changes   : N/A

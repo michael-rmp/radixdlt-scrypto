@@ -1,4 +1,7 @@
-use super::{EpochChangeEvent, RoundChangeEvent, ValidatorCreator, ValidatorOwnerBadgeData};
+use super::{
+    ConsensusManagerJailingV1, EpochChangeEvent, RoundChangeEvent, ValidatorCreator,
+    ValidatorJailingLimitReachedEvent, ValidatorJailingSubstate, ValidatorOwnerBadgeData,
+};
 use crate::blueprints::consensus_manager::VALIDATOR_ROLE;
 use crate::errors::ApplicationError;
 use crate::errors::RuntimeError;
@@ -271,6 +274,15 @@ declare_native_blueprint_state! {
             },
             condition: Condition::Always,
         },
+        // Added by the protocol update introducing validator jailing - see [`ValidatorJailingSubstate`].
+        jailing: {
+            ident: Jailing,
+            field_type: {
+                kind: StaticSingleVersioned,
+            },
+            condition: Condition::Always,
+            extended_schema_only: true,
+        },
     },
     collections: {
         registered_validators_by_stake: SortedIndex {
@@ -341,11 +353,25 @@ pub const CONSENSUS_MANAGER_REGISTERED_VALIDATORS_BY_STAKE_INDEX: CollectionInde
 pub struct ConsensusManagerBlueprint;
 
 impl ConsensusManagerBlueprint {
+    /// The original (Babylon) blueprint definition.
     pub fn definition() -> BlueprintDefinitionInit {
+        Self::definition_internal(false)
+    }
+
+    /// The blueprint definition including the validator jailing state and events.
+    pub fn jailing_definition() -> BlueprintDefinitionInit {
+        Self::definition_internal(true)
+    }
+
+    fn definition_internal(with_jailing: bool) -> BlueprintDefinitionInit {
         let mut aggregator = TypeAggregator::<ScryptoCustomTypeKind>::new();
 
         let feature_set = ConsensusManagerFeatureSet::all_features();
-        let state = ConsensusManagerStateSchemaInit::create_schema_init(&mut aggregator);
+        let state = if with_jailing {
+            ConsensusManagerStateSchemaInit::create_extended_schema_init(&mut aggregator)
+        } else {
+            ConsensusManagerStateSchemaInit::create_schema_init(&mut aggregator)
+        };
 
         let mut functions = index_map_new();
         functions.insert(
@@ -450,13 +476,22 @@ impl ConsensusManagerBlueprint {
             },
         );
 
-        let event_schema = event_schema! {
+        let mut event_schema = event_schema! {
             aggregator,
             [
                 RoundChangeEvent,
                 EpochChangeEvent
             ]
         };
+        if with_jailing {
+            event_schema.event_schema.insert(
+                ValidatorJailingLimitReachedEvent::EVENT_NAME.to_string(),
+                TypeRef::Static(
+                    aggregator
+                        .add_child_type_and_descendents::<ValidatorJailingLimitReachedEvent>(),
+                ),
+            );
+        }
 
         let consensus_manager_schema = generate_full_schema(aggregator);
 
@@ -510,6 +545,7 @@ impl ConsensusManagerBlueprint {
         initial_config: ConsensusManagerConfig,
         initial_time_milli: i64,
         initial_current_leader: Option<ValidatorIndex>,
+        jailing_enabled: bool,
         api: &mut Y,
     ) -> Result<(), RuntimeError> {
         if initial_config.max_validators > ValidatorIndex::MAX as u32 {
@@ -587,9 +623,7 @@ impl ConsensusManagerBlueprint {
                 epoch_milli: initial_time_milli,
             };
 
-            api.new_simple_object(
-                CONSENSUS_MANAGER_BLUEPRINT,
-                indexmap! {
+            let mut fields = indexmap! {
                     ConsensusManagerField::Configuration.field_index() => FieldValue::immutable(ConsensusManagerConfigurationFieldPayload::from_content_source(config)),
                     ConsensusManagerField::State.field_index() => FieldValue::new(ConsensusManagerStateFieldPayload::from_content_source(consensus_manager)),
                     ConsensusManagerField::ValidatorRewards.field_index() => FieldValue::new(ConsensusManagerValidatorRewardsFieldPayload::from_content_source(validator_rewards)),
@@ -597,8 +631,17 @@ impl ConsensusManagerBlueprint {
                     ConsensusManagerField::CurrentProposalStatistic.field_index() => FieldValue::new(ConsensusManagerCurrentProposalStatisticFieldPayload::from_content_source(current_proposal_statistic)),
                     ConsensusManagerField::ProposerMinuteTimestamp.field_index() => FieldValue::new(ConsensusManagerProposerMinuteTimestampFieldPayload::from_content_source(minute_timestamp)),
                     ConsensusManagerField::ProposerMilliTimestamp.field_index() => FieldValue::new(ConsensusManagerProposerMilliTimestampFieldPayload::from_content_source(milli_timestamp)),
-                },
-            )?
+            };
+            if jailing_enabled {
+                fields.insert(
+                    ConsensusManagerField::Jailing.field_index(),
+                    FieldValue::new(ConsensusManagerJailingFieldPayload::from_content_source(
+                        ValidatorJailingSubstate::default(),
+                    )),
+                );
+            }
+
+            api.new_simple_object(CONSENSUS_MANAGER_BLUEPRINT, fields)?
         };
 
         let role_definitions = roles2! {
@@ -681,7 +724,8 @@ impl ConsensusManagerBlueprint {
                     ),
                 ))?;
 
-        Self::epoch_change(post_genesis_epoch, &config_substate.config, api)?;
+        // Genesis (`start`) is only ever executed with the original code, i.e. without jailing.
+        Self::epoch_change(post_genesis_epoch, &config_substate.config, false, api)?;
         manager_substate.started = true;
         manager_substate.epoch = post_genesis_epoch;
         manager_substate.round = Round::zero();
@@ -889,6 +933,7 @@ impl ConsensusManagerBlueprint {
         round: Round,
         proposer_timestamp_milli: i64,
         proposal_history: LeaderProposalHistory,
+        jailing_enabled: bool,
         api: &mut Y,
     ) -> Result<(), RuntimeError> {
         Self::check_non_decreasing_and_update_timestamps(proposer_timestamp_milli, api)?;
@@ -948,7 +993,7 @@ impl ConsensusManagerBlueprint {
                                 ConsensusManagerError::EpochMathOverflow,
                             ),
                         ))?;
-                Self::epoch_change(next_epoch, config, api)?;
+                Self::epoch_change(next_epoch, config, jailing_enabled, api)?;
                 manager_substate.epoch = next_epoch;
                 manager_substate.round = Round::zero();
                 manager_substate.actual_epoch_start_milli = proposer_timestamp_milli;
@@ -1141,6 +1186,7 @@ impl ConsensusManagerBlueprint {
     fn epoch_change<Y: SystemApi<RuntimeError>>(
         next_epoch: Epoch,
         config: &ConsensusManagerConfig,
+        jailing_enabled: bool,
         api: &mut Y,
     ) -> Result<(), RuntimeError> {
         // Read previous validator set
@@ -1176,17 +1222,30 @@ impl ConsensusManagerBlueprint {
             .field_read_typed::<ConsensusManagerValidatorRewardsFieldPayload>(rewards_handle)?
             .fully_update_and_into_latest_version();
 
+        let concluded_epoch = next_epoch.previous().ok_or(RuntimeError::ApplicationError(
+            ApplicationError::ConsensusManagerError(ConsensusManagerError::EpochMathOverflow),
+        ))?;
+        let jailing_input = if jailing_enabled {
+            Some((previous_validator_set.clone(), previous_statistics.clone()))
+        } else {
+            None
+        };
+
         // Apply emissions
         Self::apply_validator_emissions_and_rewards(
             previous_validator_set,
             previous_statistics,
             config,
             &mut rewards_substate,
-            next_epoch.previous().ok_or(RuntimeError::ApplicationError(
-                ApplicationError::ConsensusManagerError(ConsensusManagerError::EpochMathOverflow),
-            ))?,
+            concluded_epoch,
             api,
         )?;
+
+        // Jail validators which did not make any successful proposal for too long
+        // (this unregisters them, so they will not be part of the next validator set).
+        if let Some((validator_set, statistics)) = jailing_input {
+            Self::apply_validator_jailing(&validator_set, &statistics, concluded_epoch, api)?;
+        }
 
         // Select next validator set
         // NOTE - because the stake index is by u16 buckets, it's possible that there are multiple validators at the cut off point

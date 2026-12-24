@@ -656,3 +656,54 @@ fn validator_unregistering_itself_in_the_jailing_epoch_is_not_jailed() {
     t.conclude_epoch(&[]);
     assert!(t.is_in_set(59));
 }
+
+#[test]
+fn consensus_manager_created_after_the_update_has_the_jailing_field() {
+    let mut ledger = LedgerSimulatorBuilder::new().build();
+    let address = ComponentAddress::new_or_panic([
+        134, 12, 99, 24, 198, 49, 140, 108, 78, 27, 64, 204, 99, 24, 198, 49, 140, 247, 188, 165,
+        46, 181, 74, 106, 134, 49, 140, 99, 24, 0,
+    ]);
+    let mut manifest_builder = ManifestBuilder::new_system_v1();
+    let consensus_manager_reservation = manifest_builder.use_preallocated_address(
+        address,
+        CONSENSUS_MANAGER_PACKAGE,
+        CONSENSUS_MANAGER_BLUEPRINT,
+    );
+    let validator_owner_reservation = manifest_builder.use_preallocated_address(
+        VALIDATOR_OWNER_BADGE,
+        RESOURCE_PACKAGE,
+        NON_FUNGIBLE_RESOURCE_MANAGER_BLUEPRINT,
+    );
+    ledger
+        .execute_system_transaction(
+            manifest_builder
+                .call_function(
+                    CONSENSUS_MANAGER_PACKAGE,
+                    CONSENSUS_MANAGER_BLUEPRINT,
+                    CONSENSUS_MANAGER_CREATE_IDENT,
+                    ConsensusManagerCreateManifestInput {
+                        validator_owner_token_address: validator_owner_reservation,
+                        component_address: consensus_manager_reservation,
+                        initial_epoch: Epoch::of(1),
+                        initial_config: ConsensusManagerConfig::test_default(),
+                        initial_time_ms: 120000i64,
+                        initial_current_leader: Some(0),
+                    },
+                )
+                .build(),
+            btreeset![system_execution(SystemExecution::Protocol)],
+        )
+        .expect_commit_success();
+
+    let reader = SystemDatabaseReader::new(ledger.substate_db());
+    let jailing = reader
+        .read_typed_object_field::<ConsensusManagerJailingFieldPayload>(
+            address.as_node_id(),
+            ModuleId::Main,
+            ConsensusManagerField::Jailing.field_index(),
+        )
+        .unwrap()
+        .fully_update_and_into_latest_version();
+    assert_eq!(jailing, ValidatorJailingSubstate::default());
+}

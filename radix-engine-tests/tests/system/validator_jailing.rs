@@ -205,7 +205,8 @@ impl JailingTestLedger {
                 .build(),
             btreeset![system_execution(SystemExecution::Validator)],
         );
-        receipt.expect_commit_success();
+        // All events (including the jailing events) must be convertible into typed native events.
+        assert_receipt_events_can_be_typed(receipt.expect_commit_success());
         receipt
     }
 
@@ -655,6 +656,74 @@ fn validator_unregistering_itself_in_the_jailing_epoch_is_not_jailed() {
     t.register(59).expect_commit_success();
     t.conclude_epoch(&[]);
     assert!(t.is_in_set(59));
+}
+
+#[test]
+fn unregistered_candidate_does_not_use_up_the_jailing_limits() {
+    // 52 validators, 2 of them stop proposing. Without validator 51, 51 validators stay
+    // registered - so exactly one more can be jailed. Validator 51 has the smallest stake, so it
+    // comes first in the (ascending) candidate order.
+    let mut stakes = equal_stakes(52);
+    stakes[51] = dec!(999);
+    let mut t = JailingTestLedger::new(&stakes);
+    let missing = [50, 51];
+    t.conclude_epochs(THRESHOLD - 1, &missing);
+
+    // Validator 51 unregisters itself in the last epoch.
+    let key = t.keys[51];
+    let address = t.addresses[51];
+    let manifest = ManifestBuilder::new()
+        .lock_fee_from_faucet()
+        .create_proof_from_account_of_non_fungibles(
+            ComponentAddress::preallocated_account_from_public_key(&key),
+            VALIDATOR_OWNER_BADGE,
+            [NonFungibleLocalId::bytes(address.as_node_id().0).unwrap()],
+        )
+        .unregister_validator(address)
+        .build();
+    t.ledger
+        .execute_manifest(manifest, vec![NonFungibleGlobalId::from_public_key(key)])
+        .expect_commit_success();
+
+    // Validator 51 must not block validator 50: it is jailed, and no limit event is emitted.
+    let receipt = t.conclude_epoch(&missing);
+    let jailed = t.jailed_events(&receipt);
+    assert_eq!(jailed.len(), 1);
+    assert!(t.limit_events(&receipt).is_empty());
+    assert!(!t.is_registered(50));
+    assert_eq!(
+        t.jailing_state()
+            .jailed_validators
+            .keys()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![t.addresses[50]]
+    );
+    assert_eq!((0..52).filter(|v| t.is_registered(*v)).count(), 50);
+}
+
+#[test]
+fn releasing_a_jailed_validator_keeps_the_refresh_order() {
+    // 55 large and 15 small validators, all 15 small ones get jailed.
+    let mut stakes = vec![dec!(1000); 55];
+    stakes.extend(vec![dec!(10); 15]);
+    let mut t = JailingTestLedger::new_with(&stakes, ProtocolVersion::LATEST, 20, Decimal::ZERO);
+    let missing: Vec<usize> = (55..70).collect();
+    t.conclude_epochs(THRESHOLD, &missing);
+    t.conclude_epoch(&[]);
+    let state = t.jailing_state();
+    assert_eq!(state.jailed_validators.len(), 15);
+    assert_eq!(state.stake_refresh_cursor, 10);
+    let next = *state.jailed_validators.get_index(10).unwrap().0;
+    let released = *state.jailed_validators.get_index(2).unwrap().0;
+    let released_index = t.addresses.iter().position(|a| *a == released).unwrap();
+
+    // Releasing a validator before the cursor must not skip the next validator to be refreshed.
+    t.register(released_index).expect_commit_success();
+    let state = t.jailing_state();
+    assert_eq!(state.jailed_validators.len(), 14);
+    assert_eq!(state.stake_refresh_cursor, 9);
+    assert_eq!(*state.jailed_validators.get_index(9).unwrap().0, next);
 }
 
 #[test]

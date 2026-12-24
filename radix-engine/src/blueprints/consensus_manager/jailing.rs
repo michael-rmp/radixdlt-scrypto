@@ -74,9 +74,38 @@ impl ValidatorJailingSubstate {
             .shift_remove(validator)
             .is_some();
         if newly_registered {
-            changed |= self.jailed_validators.shift_remove(validator).is_some();
+            changed |= self.remove_jailed_validators(|address, _| address == validator);
         }
         changed
+    }
+
+    /// Removes the jailed validators matching the given predicate, keeping the order of the others.
+    /// The [`Self::stake_refresh_cursor`] is adjusted, so that it still points at the same next
+    /// entry (or at the entry following it, if that one was removed). Returns whether any entry was
+    /// removed.
+    pub fn remove_jailed_validators(
+        &mut self,
+        mut remove: impl FnMut(&ComponentAddress, &Decimal) -> bool,
+    ) -> bool {
+        let previous_len = self.jailed_validators.len();
+        let cursor = self.stake_refresh_cursor as usize;
+        let mut index = 0usize;
+        let mut removed_before_cursor = 0usize;
+        self.jailed_validators.retain(|address, stake| {
+            let keep = !remove(address, stake);
+            if !keep && index < cursor {
+                removed_before_cursor += 1;
+            }
+            index += 1;
+            keep
+        });
+        let len = self.jailed_validators.len();
+        self.stake_refresh_cursor = if len == 0 {
+            0
+        } else {
+            u32::try_from(cursor.saturating_sub(removed_before_cursor) % len).unwrap_or(0)
+        };
+        len != previous_len
     }
 }
 
@@ -143,36 +172,51 @@ pub(crate) fn plan_jailing(
     })
 }
 
-/// Selects the candidates which can be jailed without exceeding the jailing limits.
-/// Returns the selected candidates and the number of skipped candidates, or `None` on an
-/// unexpected (arithmetic) condition.
-pub(crate) fn select_validators_to_jail(
+/// Jails candidates (via `try_jail`) as long as the jailing limits allow it.
+///
+/// Only candidates for which `try_jail` returns `true` count towards the limits: a candidate which
+/// is no longer registered (e.g. because its owner unregistered it during the concluded epoch) is
+/// not jailed, so it neither adds to the jailed stake nor reduces the number of remaining
+/// registered validators (it is not part of `registered_validator_count` anyway).
+///
+/// Returns the jailed candidates (with their stake) and the number of candidates skipped because
+/// of the limits (once a limit is reached, the remaining candidates are not called, so this number
+/// may include candidates which are no longer registered). On an unexpected (arithmetic)
+/// condition, no further candidate is jailed.
+pub(crate) fn jail_within_limits<E>(
     candidates: &[(ComponentAddress, Decimal, u64)],
     active_set_stake: Decimal,
     jailed_stake: Decimal,
     registered_validator_count: usize,
-) -> Option<(Vec<(ComponentAddress, Decimal, u64)>, u32)> {
-    let total_stake = active_set_stake.checked_add(jailed_stake)?;
+    mut try_jail: impl FnMut(&ComponentAddress, u64) -> Result<bool, E>,
+) -> Result<(Vec<(ComponentAddress, Decimal)>, u32), E> {
+    let mut jailed = Vec::new();
+    let Some(total_stake) = active_set_stake.checked_add(jailed_stake) else {
+        return Ok((jailed, 0));
+    };
     let mut jailed_stake = jailed_stake;
     let mut remaining_registered = registered_validator_count;
-    let mut selected = Vec::new();
     for (index, (address, stake, counter)) in candidates.iter().enumerate() {
-        let new_jailed_stake = jailed_stake.checked_add(*stake)?;
+        let new_jailed_stake = jailed_stake.checked_add(*stake);
         let within_stake_limit = new_jailed_stake
-            .checked_mul(VALIDATOR_JAILING_MAX_JAILED_STAKE_DIVISOR)?
-            <= total_stake;
+            .and_then(|sum| sum.checked_mul(VALIDATOR_JAILING_MAX_JAILED_STAKE_DIVISOR))
+            .is_some_and(|limit_check| limit_check <= total_stake);
         let within_count_limit =
             remaining_registered > VALIDATOR_JAILING_MIN_REGISTERED_VALIDATORS as usize;
-        if !within_stake_limit || !within_count_limit {
+        let (Some(new_jailed_stake), true, true) =
+            (new_jailed_stake, within_stake_limit, within_count_limit)
+        else {
             // Candidates are ordered by ascending stake, so no further candidate fits either.
-            let skipped = u32::try_from(candidates.len() - index).ok()?;
-            return Some((selected, skipped));
+            let skipped = u32::try_from(candidates.len() - index).unwrap_or(u32::MAX);
+            return Ok((jailed, skipped));
+        };
+        if try_jail(address, *counter)? {
+            jailed.push((*address, *stake));
+            jailed_stake = new_jailed_stake;
+            remaining_registered = remaining_registered.saturating_sub(1);
         }
-        selected.push((*address, *stake, *counter));
-        jailed_stake = new_jailed_stake;
-        remaining_registered -= 1;
     }
-    Some((selected, 0))
+    Ok((jailed, 0))
 }
 
 impl ConsensusManagerBlueprint {
@@ -226,33 +270,30 @@ impl ConsensusManagerBlueprint {
                 )?
                 .len();
 
-            let selection = if overflow {
-                None
-            } else {
-                select_validators_to_jail(
+            if !overflow {
+                let (jailed, skipped) = jail_within_limits(
                     &plan.candidates,
                     plan.active_set_stake,
                     jailed_stake,
                     registered_validator_count,
-                )
-            };
-
-            if let Some((selected, skipped)) = selection {
-                for (address, stake, counter) in selected {
-                    let rtn = api.call_method(
-                        address.as_node_id(),
-                        VALIDATOR_JAIL_IDENT,
-                        scrypto_encode(&ValidatorJailInput {
-                            epoch: concluded_epoch,
-                            epochs_without_proposal: counter,
-                        })
-                        .unwrap(),
-                    )?;
-                    let jailed: ValidatorJailOutput = scrypto_decode(&rtn).unwrap_or(false);
-                    if jailed {
-                        jailing.epochs_without_proposal.shift_remove(&address);
-                        jailing.jailed_validators.insert(address, stake);
-                    }
+                    |address, counter| {
+                        let rtn = api.call_method(
+                            address.as_node_id(),
+                            VALIDATOR_JAIL_IDENT,
+                            scrypto_encode(&ValidatorJailInput {
+                                epoch: concluded_epoch,
+                                epochs_without_proposal: counter,
+                            })
+                            .unwrap(),
+                        )?;
+                        Ok::<_, RuntimeError>(
+                            scrypto_decode::<ValidatorJailOutput>(&rtn).unwrap_or(false),
+                        )
+                    },
+                )?;
+                for (address, stake) in jailed {
+                    jailing.epochs_without_proposal.shift_remove(&address);
+                    jailing.jailed_validators.insert(address, stake);
                 }
                 if skipped > 0 {
                     Runtime::emit_event(
@@ -303,9 +344,7 @@ impl ConsensusManagerBlueprint {
             }
         }
         jailing.stake_refresh_cursor = u32::try_from((start + refreshes) % count).unwrap_or(0);
-        jailing
-            .jailed_validators
-            .retain(|_, stake| stake.is_positive());
+        jailing.remove_jailed_validators(|_, stake| !stake.is_positive());
         Ok(())
     }
 }
@@ -406,6 +445,145 @@ mod tests {
     fn mismatched_statistics_skip_jailing() {
         let set = set_of(&[10, 10]);
         assert_eq!(plan_jailing(&index_map_new(), &set, &[stat(0, 1)]), None);
+    }
+
+    /// Runs [`jail_within_limits`], where all candidates except `unregistered` can be jailed.
+    fn jail(
+        candidates: &[(ComponentAddress, Decimal, u64)],
+        active_set_stake: Decimal,
+        jailed_stake: Decimal,
+        registered_validator_count: usize,
+        unregistered: &[ComponentAddress],
+    ) -> (Vec<(ComponentAddress, Decimal)>, u32, usize) {
+        let mut calls = 0;
+        let (jailed, skipped) = jail_within_limits::<()>(
+            candidates,
+            active_set_stake,
+            jailed_stake,
+            registered_validator_count,
+            |address, _| {
+                calls += 1;
+                Ok(!unregistered.contains(address))
+            },
+        )
+        .unwrap();
+        (jailed, skipped, calls)
+    }
+
+    fn select_validators_to_jail(
+        candidates: &[(ComponentAddress, Decimal, u64)],
+        active_set_stake: Decimal,
+        jailed_stake: Decimal,
+        registered_validator_count: usize,
+    ) -> Option<(Vec<(ComponentAddress, Decimal)>, u32)> {
+        let (jailed, skipped, _) = jail(
+            candidates,
+            active_set_stake,
+            jailed_stake,
+            registered_validator_count,
+            &[],
+        );
+        Some((jailed, skipped))
+    }
+
+    #[test]
+    fn unregistered_candidates_do_not_count_towards_the_limits() {
+        // Count limit: 51 registered (the unregistered candidate 1 is not among them).
+        let candidates = vec![(address(1), dec!(1), 600), (address(2), dec!(1), 600)];
+        let (jailed, skipped, calls) =
+            jail(&candidates, dec!(1000), Decimal::ZERO, 51, &[address(1)]);
+        assert_eq!(jailed, vec![(address(2), dec!(1))]);
+        assert_eq!(skipped, 0);
+        assert_eq!(calls, 2);
+
+        // Stake limit: total = 90 => limit 9; the unregistered 5 does not use it up.
+        let candidates = vec![
+            (address(1), dec!(4), 600),
+            (address(2), dec!(5), 600),
+            (address(3), dec!(5), 600),
+        ];
+        let (jailed, skipped, _) = jail(&candidates, dec!(90), Decimal::ZERO, 100, &[address(2)]);
+        assert_eq!(jailed, vec![(address(1), dec!(4)), (address(3), dec!(5))]);
+        assert_eq!(skipped, 0);
+    }
+
+    #[test]
+    fn candidates_beyond_the_limits_are_not_called() {
+        let candidates = vec![(address(1), dec!(1), 600), (address(2), dec!(1), 600)];
+        let (jailed, skipped, calls) = jail(&candidates, dec!(1000), Decimal::ZERO, 50, &[]);
+        assert!(jailed.is_empty());
+        assert_eq!(skipped, 2);
+        assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn jail_errors_are_propagated() {
+        let candidates = vec![(address(1), dec!(1), 600), (address(2), dec!(1), 600)];
+        let result = jail_within_limits(&candidates, dec!(1000), Decimal::ZERO, 100, |_, _| {
+            Err::<bool, _>("error")
+        });
+        assert_eq!(result, Err("error"));
+    }
+
+    fn jailed_set(count: u8, cursor: u32) -> ValidatorJailingSubstate {
+        ValidatorJailingSubstate {
+            epochs_without_proposal: index_map_new(),
+            jailed_validators: (0..count).map(|i| (address(i), dec!(10))).collect(),
+            stake_refresh_cursor: cursor,
+        }
+    }
+
+    #[test]
+    fn removing_jailed_validators_keeps_the_refresh_cursor_on_the_same_entry() {
+        // Removal before the cursor: the cursor moves along with its entry.
+        let mut jailing = jailed_set(15, 10);
+        assert!(jailing.remove_jailed_validators(|a, _| *a == address(3)));
+        assert_eq!(jailing.jailed_validators.len(), 14);
+        assert_eq!(jailing.stake_refresh_cursor, 9);
+        assert_eq!(
+            jailing.jailed_validators.get_index(9).unwrap().0,
+            &address(10)
+        );
+
+        // Removal at and after the cursor: the cursor stays (now at the following entry).
+        let mut jailing = jailed_set(15, 10);
+        assert!(jailing.remove_jailed_validators(|a, _| { *a == address(10) || *a == address(12) }));
+        assert_eq!(jailing.stake_refresh_cursor, 10);
+        assert_eq!(
+            jailing.jailed_validators.get_index(10).unwrap().0,
+            &address(11)
+        );
+
+        // Removal of all entries from the cursor on: wraps around to the start.
+        let mut jailing = jailed_set(15, 10);
+        assert!(jailing.remove_jailed_validators(|a, _| *a >= address(10)));
+        assert_eq!(jailing.jailed_validators.len(), 10);
+        assert_eq!(jailing.stake_refresh_cursor, 0);
+
+        // Removal of everything.
+        let mut jailing = jailed_set(15, 10);
+        assert!(jailing.remove_jailed_validators(|_, _| true));
+        assert_eq!(jailing.stake_refresh_cursor, 0);
+
+        // Nothing removed.
+        let mut jailing = jailed_set(15, 10);
+        assert!(!jailing.remove_jailed_validators(|_, _| false));
+        assert_eq!(jailing.stake_refresh_cursor, 10);
+    }
+
+    #[test]
+    fn clearing_a_released_validator_keeps_the_refresh_cursor_on_the_same_entry() {
+        let mut jailing = jailed_set(15, 10);
+        assert!(jailing.clear_validator(&address(2), true));
+        assert_eq!(jailing.stake_refresh_cursor, 9);
+        assert_eq!(
+            jailing.jailed_validators.get_index(9).unwrap().0,
+            &address(10)
+        );
+        // A registered (not jailed) validator only loses its counter.
+        let mut jailing = jailed_set(15, 10);
+        assert!(!jailing.clear_validator(&address(2), false));
+        assert_eq!(jailing.stake_refresh_cursor, 10);
     }
 
     #[test]

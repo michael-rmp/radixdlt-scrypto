@@ -329,13 +329,15 @@ impl ConsensusManagerSecondsPrecisionNativeCode {
 pub struct ConsensusManagerJailingNativeCode;
 
 impl ConsensusManagerJailingNativeCode {
-    /// The exports (of both blueprints of the package) which are served by this code.
-    pub const EXPORTS: [&'static str; 4] = [
+    /// The exports of the consensus manager blueprint which are served by this code.
+    pub const CONSENSUS_MANAGER_EXPORTS: [&'static str; 2] = [
         CONSENSUS_MANAGER_CREATE_IDENT,
         CONSENSUS_MANAGER_NEXT_ROUND_IDENT,
-        VALIDATOR_REGISTER_IDENT,
-        VALIDATOR_JAIL_IDENT,
     ];
+
+    /// The exports of the validator blueprint which are served by this code (`jail` is new).
+    pub const VALIDATOR_EXPORTS: [&'static str; 2] =
+        [VALIDATOR_REGISTER_IDENT, VALIDATOR_JAIL_IDENT];
 
     pub fn invoke_export<Y: SystemApi<RuntimeError>>(
         export_name: &str,

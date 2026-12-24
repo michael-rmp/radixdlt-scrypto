@@ -228,7 +228,9 @@ define_structure! {
     ConsensusManager => {
         ConsensusManager => [
             RoundChangeEvent,
-            EpochChangeEvent
+            EpochChangeEvent,
+            // Flounder Events
+            ValidatorJailingLimitReachedEvent,
         ],
         Validator => [
             RegisterValidatorEvent,
@@ -240,6 +242,8 @@ define_structure! {
             ProtocolUpdateReadinessSignalEvent,
             ValidatorEmissionAppliedEvent,
             ValidatorRewardAppliedEvent,
+            // Flounder Events
+            ValidatorJailedEvent,
         ],
     },
     Pool => {

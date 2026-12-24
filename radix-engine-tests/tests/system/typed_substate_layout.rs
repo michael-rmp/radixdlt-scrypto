@@ -1,4 +1,5 @@
 use radix_common::prelude::*;
+use radix_engine::blueprints::consensus_manager::ConsensusManagerNativePackage;
 use radix_engine::blueprints::native_schema::*;
 use radix_engine::transaction::TransactionResult;
 use radix_engine::updates::*;
@@ -89,8 +90,10 @@ fn test_all_scenario_commit_receipts_should_have_events_that_can_be_typed() {
 #[test]
 fn typed_native_event_type_contains_all_native_events() {
     // Arrange
+    // The latest consensus manager package definition (with the events of validator jailing).
+    let consensus_manager_package_definition = ConsensusManagerNativePackage::jailing_definition();
     let package_name_definition_mapping = hashmap! {
-        "ConsensusManager" => CONSENSUS_MANAGER_PACKAGE_DEFINITION.deref(),
+        "ConsensusManager" => &consensus_manager_package_definition,
         "Account" => ACCOUNT_PACKAGE_DEFINITION.deref(),
         "Identity" => IDENTITY_PACKAGE_DEFINITION.deref(),
         "AccessController" => ACCESS_CONTROLLER_PACKAGE_DEFINITION_V2_0.deref(),

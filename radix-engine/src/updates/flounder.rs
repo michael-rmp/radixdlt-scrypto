@@ -71,7 +71,9 @@ fn generate_main_batch(
 
 /// Generates the state updates introducing validator jailing:
 /// * a new native code ([`NativeCodeId::ConsensusManagerCode3`]) serving the exports listed in
-///   [`ConsensusManagerJailingNativeCode::EXPORTS`] (all other exports stay on their current code),
+///   [`ConsensusManagerJailingNativeCode::CONSENSUS_MANAGER_EXPORTS`] and
+///   [`ConsensusManagerJailingNativeCode::VALIDATOR_EXPORTS`] (all other exports stay on their
+///   current code),
 /// * the extended schemas of both blueprints of the consensus manager package (the schemas
 ///   currently referenced by the blueprint definitions are kept),
 /// * the updated blueprint definitions (new `Jailing` state field of the consensus manager, new
@@ -137,10 +139,7 @@ pub fn generate_validator_jailing_state_updates<S: SubstateDatabase + ?Sized>(
             consensus_manager_init.schema.state,
             Default::default(),
         );
-        for export in [
-            CONSENSUS_MANAGER_CREATE_IDENT,
-            CONSENSUS_MANAGER_NEXT_ROUND_IDENT,
-        ] {
+        for export in ConsensusManagerJailingNativeCode::CONSENSUS_MANAGER_EXPORTS {
             definition
                 .function_exports
                 .get_mut(export)
@@ -185,18 +184,16 @@ pub fn generate_validator_jailing_state_updates<S: SubstateDatabase + ?Sized>(
                 )),
             },
         );
-        definition.function_exports.insert(
-            VALIDATOR_JAIL_IDENT.to_string(),
-            PackageExport {
-                code_hash,
-                export_name: VALIDATOR_JAIL_IDENT.to_string(),
-            },
-        );
-        definition
-            .function_exports
-            .get_mut(VALIDATOR_REGISTER_IDENT)
-            .unwrap()
-            .code_hash = code_hash;
+        for export in ConsensusManagerJailingNativeCode::VALIDATOR_EXPORTS {
+            // Existing exports (`register`) keep their position, `jail` is appended.
+            definition.function_exports.insert(
+                export.to_string(),
+                PackageExport {
+                    code_hash,
+                    export_name: export.to_string(),
+                },
+            );
+        }
         let event_type = validator_init
             .schema
             .events

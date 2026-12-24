@@ -15,6 +15,7 @@ struct JailingTestLedger {
     ledger: DefaultLedgerSimulator,
     keys: Vec<Secp256k1PublicKey>,
     addresses: Vec<ComponentAddress>,
+    rounds_per_epoch: u64,
 }
 
 fn equal_stakes(count: usize) -> Vec<Decimal> {
@@ -28,6 +29,16 @@ impl JailingTestLedger {
     }
 
     fn new_at(stakes: &[Decimal], protocol_version: ProtocolVersion) -> Self {
+        Self::new_with(stakes, protocol_version, ROUNDS_PER_EPOCH, Decimal::ZERO)
+    }
+
+    /// Like [`Self::new_at`], with a custom number of rounds per epoch and emission per epoch.
+    fn new_with(
+        stakes: &[Decimal],
+        protocol_version: ProtocolVersion,
+        rounds_per_epoch: u64,
+        emission_xrd_per_epoch: Decimal,
+    ) -> Self {
         let mut validators = Vec::new();
         let mut accounts = Vec::new();
         let mut allocations = Vec::new();
@@ -66,10 +77,10 @@ impl JailingTestLedger {
             genesis_epoch: Epoch::of(1),
             consensus_manager_config: ConsensusManagerConfig::test_default()
                 .with_max_validators(100)
-                .with_total_emission_xrd_per_epoch(Decimal::ZERO)
+                .with_total_emission_xrd_per_epoch(emission_xrd_per_epoch)
                 .with_epoch_change_condition(EpochChangeCondition {
-                    min_round_count: ROUNDS_PER_EPOCH,
-                    max_round_count: ROUNDS_PER_EPOCH,
+                    min_round_count: rounds_per_epoch,
+                    max_round_count: rounds_per_epoch,
                     target_duration_millis: 0,
                 }),
             initial_time_ms: 1,
@@ -91,6 +102,7 @@ impl JailingTestLedger {
             ledger,
             keys,
             addresses,
+            rounds_per_epoch,
         }
     }
 
@@ -170,8 +182,8 @@ impl JailingTestLedger {
         };
         let mut gap_round_leaders: Vec<ValidatorIndex> =
             missing_addresses.iter().filter_map(index_of).collect();
-        assert!(gap_round_leaders.len() < ROUNDS_PER_EPOCH as usize);
-        while gap_round_leaders.len() < (ROUNDS_PER_EPOCH - 1) as usize {
+        assert!(gap_round_leaders.len() < self.rounds_per_epoch as usize);
+        while gap_round_leaders.len() < (self.rounds_per_epoch - 1) as usize {
             gap_round_leaders.push(leader);
         }
         let timestamp = self.ledger.get_current_proposer_timestamp_ms();
@@ -181,7 +193,7 @@ impl JailingTestLedger {
                     CONSENSUS_MANAGER,
                     CONSENSUS_MANAGER_NEXT_ROUND_IDENT,
                     ConsensusManagerNextRoundInput {
-                        round: Round::of(ROUNDS_PER_EPOCH),
+                        round: Round::of(self.rounds_per_epoch),
                         proposer_timestamp_ms: timestamp,
                         leader_proposal_history: LeaderProposalHistory {
                             gap_round_leaders,
@@ -525,4 +537,122 @@ fn jailed_stake_is_refreshed_after_unstaking() {
     // the next epoch change refreshes the stake and drops the validator from the jailed stake
     t.conclude_epoch(&[]);
     assert!(t.jailing_state().jailed_validators.is_empty());
+}
+
+#[test]
+fn epoch_change_with_maximum_number_of_jailings() {
+    // Worst case for a single epoch change: a full set of 100 validators with emissions, of which
+    // 50 (small ones) stop proposing at once - the maximum which can be jailed in one epoch, as at
+    // least 50 registered validators must remain. Every jailing adds two events and two calls.
+    // Note: round update transactions run without the limits and costing modules (see
+    // `RoundUpdateTransactionV1`), so the duration is the relevant measure.
+    let mut stakes = vec![dec!(1000000); 50];
+    stakes.extend(vec![dec!(1000); 50]);
+    let mut t = JailingTestLedger::new_with(&stakes, ProtocolVersion::LATEST, 60, dec!(1000));
+    let missing: Vec<usize> = (50..100).collect();
+
+    let start = std::time::Instant::now();
+    let normal = t.conclude_epoch(&[]);
+    let normal_duration = start.elapsed();
+    t.conclude_epochs(THRESHOLD - 1, &missing);
+    let start = std::time::Instant::now();
+    let receipt = t.conclude_epoch(&missing);
+    let duration = start.elapsed();
+
+    assert_eq!(t.jailed_events(&receipt).len(), 50);
+    assert_eq!((0..100).filter(|v| t.is_registered(*v)).count(), 50);
+    assert!(!t.is_in_set(99));
+    let start = std::time::Instant::now();
+    t.conclude_epoch(&[]);
+    let refresh_duration = start.elapsed();
+    println!(
+        "normal epoch change: {} events, {:?}; with 50 jailings: {} events, {:?}; refreshing 10 jailed stakes: {:?}",
+        normal.expect_commit_success().application_events.len(),
+        normal_duration,
+        receipt.expect_commit_success().application_events.len(),
+        duration,
+        refresh_duration,
+    );
+}
+
+#[test]
+fn jailed_stakes_are_refreshed_round_robin() {
+    // 55 large and 15 small validators: all 15 small ones are jailed (well within 10% of the stake,
+    // and 55 registered validators remain).
+    let mut stakes = vec![dec!(1000); 55];
+    stakes.extend(vec![dec!(10); 15]);
+    let mut t = JailingTestLedger::new_with(&stakes, ProtocolVersion::LATEST, 20, Decimal::ZERO);
+    let missing: Vec<usize> = (55..70).collect();
+    let receipt = t.conclude_epochs(THRESHOLD, &missing);
+    assert_eq!(t.jailed_events(&receipt).len(), 15);
+    assert_eq!(t.jailing_state().jailed_validators.len(), 15);
+    assert_eq!(t.jailing_state().stake_refresh_cursor, 0);
+
+    // Somebody stakes 5 XRD to each jailed validator.
+    let account = ComponentAddress::preallocated_account_from_public_key(&t.keys[0]);
+    let mut builder = ManifestBuilder::new()
+        .lock_fee_from_faucet()
+        .get_free_xrd_from_faucet();
+    for v in 55..70 {
+        let bucket = format!("xrd_{v}");
+        builder = builder
+            .take_from_worktop(XRD, dec!(5), bucket.clone())
+            .stake_validator(t.addresses[v], bucket);
+    }
+    let manifest = builder
+        .try_deposit_entire_worktop_or_abort(account, None)
+        .build();
+    t.ledger
+        .execute_manifest(manifest, vec![])
+        .expect_commit_success();
+
+    let refreshed = |t: &JailingTestLedger| {
+        t.jailing_state()
+            .jailed_validators
+            .values()
+            .filter(|stake| **stake == dec!(15))
+            .count()
+    };
+    t.conclude_epoch(&[]);
+    assert_eq!(refreshed(&t), 10);
+    assert_eq!(t.jailing_state().stake_refresh_cursor, 10);
+    t.conclude_epoch(&[]);
+    assert_eq!(refreshed(&t), 15);
+    assert_eq!(t.jailing_state().stake_refresh_cursor, 5);
+}
+
+#[test]
+fn validator_unregistering_itself_in_the_jailing_epoch_is_not_jailed() {
+    let mut t = JailingTestLedger::new(&equal_stakes(60));
+    t.conclude_epochs(THRESHOLD - 1, &[59]);
+
+    // The owner unregisters within the epoch which would otherwise lead to jailing.
+    let key = t.keys[59];
+    let address = t.addresses[59];
+    let manifest = ManifestBuilder::new()
+        .lock_fee_from_faucet()
+        .create_proof_from_account_of_non_fungibles(
+            ComponentAddress::preallocated_account_from_public_key(&key),
+            VALIDATOR_OWNER_BADGE,
+            [NonFungibleLocalId::bytes(address.as_node_id().0).unwrap()],
+        )
+        .unregister_validator(address)
+        .build();
+    t.ledger
+        .execute_manifest(manifest, vec![NonFungibleGlobalId::from_public_key(key)])
+        .expect_commit_success();
+
+    // Still in the set of the concluded epoch, so it is a candidate - but `jail` changes nothing.
+    let receipt = t.conclude_epoch(&[59]);
+    assert!(t.jailed_events(&receipt).is_empty());
+    assert!(t.limit_events(&receipt).is_empty());
+    assert!(t.jailing_state().jailed_validators.is_empty());
+    assert!(!t.is_in_set(59));
+
+    // Its counter is dropped once it is no longer in the active set.
+    t.conclude_epoch(&[]);
+    assert_eq!(t.counter(59), 0);
+    t.register(59).expect_commit_success();
+    t.conclude_epoch(&[]);
+    assert!(t.is_in_set(59));
 }

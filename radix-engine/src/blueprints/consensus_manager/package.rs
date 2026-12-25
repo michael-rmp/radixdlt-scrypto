@@ -13,6 +13,9 @@ pub const VALIDATOR_ROLE: &str = "validator";
 /// NOTE: This describes the executing code, NOT the protocol version the network currently runs:
 /// the original code always uses [`Self::Zero`], also after later protocol updates (otherwise
 /// replaying the ledger history would give different results).
+///
+/// New variants must only be appended: `as u32` gives the number of the minor version (used for
+/// `since_minor_version` of the state fields).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Sbor)]
 pub enum ConsensusManagerV1MinorVersion {
     /// Babylon ([`ConsensusManagerCode1`](radix_engine_interface::blueprints::package::NativeCodeId::ConsensusManagerCode1), and [`ConsensusManagerCode2`](radix_engine_interface::blueprints::package::NativeCodeId::ConsensusManagerCode2)
@@ -20,25 +23,6 @@ pub enum ConsensusManagerV1MinorVersion {
     Zero,
     /// Flounder ([`ConsensusManagerCode3`](radix_engine_interface::blueprints::package::NativeCodeId::ConsensusManagerCode3)): validator jailing.
     One,
-}
-
-impl ConsensusManagerV1MinorVersion {
-    /// The number of the minor version (used for `since_minor_version` of the state fields).
-    pub const fn number(self) -> u32 {
-        match self {
-            Self::Zero => 0,
-            Self::One => 1,
-        }
-    }
-
-    /// Whether this minor version jails validators which do not make successful proposals anymore
-    /// (see [`crate::blueprints::consensus_manager::ValidatorJailingSubstate`]).
-    pub const fn has_validator_jailing(self) -> bool {
-        match self {
-            Self::Zero => false,
-            Self::One => true,
-        }
-    }
 }
 
 pub struct ConsensusManagerNativePackage;

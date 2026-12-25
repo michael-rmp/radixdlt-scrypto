@@ -123,7 +123,7 @@ fn get_arguments_schema<'s>(
         }
         Invocation::Function(package_address @ CONSENSUS_MANAGER_PACKAGE, ref blueprint, _) => {
             get_blueprint_schema(
-                &CONSENSUS_MANAGER_PACKAGE_DEFINITION,
+                &CONSENSUS_MANAGER_PACKAGE_DEFINITION_V1_0,
                 package_address,
                 blueprint,
             )
@@ -174,10 +174,10 @@ fn get_arguments_schema<'s>(
                     PACKAGE_PACKAGE_DEFINITION.blueprints.get(PACKAGE_BLUEPRINT)
                 }
 
-                EntityType::GlobalConsensusManager => CONSENSUS_MANAGER_PACKAGE_DEFINITION
+                EntityType::GlobalConsensusManager => CONSENSUS_MANAGER_PACKAGE_DEFINITION_V1_0
                     .blueprints
                     .get(CONSENSUS_MANAGER_BLUEPRINT),
-                EntityType::GlobalValidator => CONSENSUS_MANAGER_PACKAGE_DEFINITION
+                EntityType::GlobalValidator => CONSENSUS_MANAGER_PACKAGE_DEFINITION_V1_0
                     .blueprints
                     .get(VALIDATOR_BLUEPRINT),
 

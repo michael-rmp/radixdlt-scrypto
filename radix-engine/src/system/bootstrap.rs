@@ -619,7 +619,7 @@ pub fn create_system_bootstrap_transaction(
             PACKAGE_PUBLISH_NATIVE_IDENT,
             PackagePublishNativeManifestInput {
                 package_address: Some(reservation),
-                definition: CONSENSUS_MANAGER_PACKAGE_DEFINITION.clone().into(),
+                definition: CONSENSUS_MANAGER_PACKAGE_DEFINITION_V1_0.clone().into(),
                 native_package_code_id: NativeCodeId::ConsensusManagerCode1 as u64,
                 metadata: metadata_init! {
                     "name" => "Consensus Manager Package".to_owned(), locked;

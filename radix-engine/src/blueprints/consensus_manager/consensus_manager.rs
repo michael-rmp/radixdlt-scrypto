@@ -282,7 +282,7 @@ declare_native_blueprint_state! {
                 kind: StaticSingleVersioned,
             },
             condition: Condition::Always,
-            since_minor_version: ConsensusManagerV1MinorVersion::One.number(),
+            since_minor_version: ConsensusManagerV1MinorVersion::One as u32,
         },
     },
     collections: {
@@ -356,12 +356,16 @@ pub struct ConsensusManagerBlueprint;
 impl ConsensusManagerBlueprint {
     /// The blueprint definition of the given minor version.
     pub fn definition(minor_version: ConsensusManagerV1MinorVersion) -> BlueprintDefinitionInit {
+        let has_validator_jailing = match minor_version {
+            ConsensusManagerV1MinorVersion::Zero => false,
+            ConsensusManagerV1MinorVersion::One => true,
+        };
         let mut aggregator = TypeAggregator::<ScryptoCustomTypeKind>::new();
 
         let feature_set = ConsensusManagerFeatureSet::all_features();
         let state = ConsensusManagerStateSchemaInit::create_schema_init_for_minor_version(
             &mut aggregator,
-            minor_version.number(),
+            minor_version as u32,
         );
 
         let mut functions = index_map_new();
@@ -474,7 +478,7 @@ impl ConsensusManagerBlueprint {
                 EpochChangeEvent
             ]
         };
-        if minor_version.has_validator_jailing() {
+        if has_validator_jailing {
             event_schema.event_schema.insert(
                 ValidatorJailingLimitReachedEvent::EVENT_NAME.to_string(),
                 TypeRef::Static(
@@ -623,7 +627,11 @@ impl ConsensusManagerBlueprint {
                     ConsensusManagerField::ProposerMinuteTimestamp.field_index() => FieldValue::new(ConsensusManagerProposerMinuteTimestampFieldPayload::from_content_source(minute_timestamp)),
                     ConsensusManagerField::ProposerMilliTimestamp.field_index() => FieldValue::new(ConsensusManagerProposerMilliTimestampFieldPayload::from_content_source(milli_timestamp)),
             };
-            if minor_version.has_validator_jailing() {
+            let has_validator_jailing = match minor_version {
+                ConsensusManagerV1MinorVersion::Zero => false,
+                ConsensusManagerV1MinorVersion::One => true,
+            };
+            if has_validator_jailing {
                 fields.insert(
                     ConsensusManagerField::Jailing.field_index(),
                     FieldValue::new(ConsensusManagerJailingFieldPayload::from_content_source(
@@ -1221,7 +1229,11 @@ impl ConsensusManagerBlueprint {
         let concluded_epoch = next_epoch.previous().ok_or(RuntimeError::ApplicationError(
             ApplicationError::ConsensusManagerError(ConsensusManagerError::EpochMathOverflow),
         ))?;
-        let jailing_input = if minor_version.has_validator_jailing() {
+        let has_validator_jailing = match minor_version {
+            ConsensusManagerV1MinorVersion::Zero => false,
+            ConsensusManagerV1MinorVersion::One => true,
+        };
+        let jailing_input = if has_validator_jailing {
             Some((previous_validator_set.clone(), previous_statistics.clone()))
         } else {
             None

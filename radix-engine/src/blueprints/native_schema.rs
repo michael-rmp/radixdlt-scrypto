@@ -18,7 +18,7 @@ use crate::object_modules::role_assignment::*;
 use crate::object_modules::royalty::*;
 
 lazy_static! {
-    pub static ref CONSENSUS_MANAGER_PACKAGE_DEFINITION: PackageDefinition =
+    pub static ref CONSENSUS_MANAGER_PACKAGE_DEFINITION_V1_0: PackageDefinition =
         ConsensusManagerNativePackage::definition(ConsensusManagerV1MinorVersion::Zero);
     pub static ref CONSENSUS_MANAGER_PACKAGE_DEFINITION_V1_1: PackageDefinition =
         ConsensusManagerNativePackage::definition(ConsensusManagerV1MinorVersion::One);

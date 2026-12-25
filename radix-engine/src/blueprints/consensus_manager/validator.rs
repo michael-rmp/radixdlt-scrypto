@@ -217,6 +217,10 @@ pub struct ValidatorBlueprint;
 impl ValidatorBlueprint {
     /// The blueprint definition of the given minor version.
     pub fn definition(minor_version: ConsensusManagerV1MinorVersion) -> BlueprintDefinitionInit {
+        let has_validator_jailing = match minor_version {
+            ConsensusManagerV1MinorVersion::Zero => false,
+            ConsensusManagerV1MinorVersion::One => true,
+        };
         let mut aggregator = TypeAggregator::<ScryptoCustomTypeKind>::new();
 
         let feature_set = ValidatorFeatureSet::all_features();
@@ -483,7 +487,7 @@ impl ValidatorBlueprint {
             },
         );
 
-        if minor_version.has_validator_jailing() {
+        if has_validator_jailing {
             functions.insert(
                 VALIDATOR_JAIL_IDENT.to_string(),
                 FunctionSchemaInit {
@@ -513,7 +517,7 @@ impl ValidatorBlueprint {
                 ValidatorRewardAppliedEvent
             ]
         };
-        if minor_version.has_validator_jailing() {
+        if has_validator_jailing {
             event_schema.event_schema.insert(
                 ValidatorJailedEvent::EVENT_NAME.to_string(),
                 TypeRef::Static(
@@ -548,7 +552,7 @@ impl ValidatorBlueprint {
                 VALIDATOR_APPLY_REWARD_IDENT => MethodAccessibility::OuterObjectOnly;
             }
         };
-        if minor_version.has_validator_jailing() {
+        if has_validator_jailing {
             method_auth.methods.insert(
                 MethodKey::new(VALIDATOR_JAIL_IDENT),
                 MethodAccessibility::OuterObjectOnly,
@@ -579,8 +583,8 @@ impl ValidatorBlueprint {
         }
     }
 
-    /// Registers the validator. With validator jailing (see
-    /// [`ConsensusManagerV1MinorVersion::has_validator_jailing`]), this also removes the jailing
+    /// Registers the validator. With validator jailing ([`ConsensusManagerV1MinorVersion::One`]),
+    /// this also removes the jailing
     /// state of the validator: a jailed validator is released, and the counter of consecutive
     /// epochs without any successful proposal of an already registered validator is reset (so that
     /// it does not get jailed).
@@ -588,8 +592,12 @@ impl ValidatorBlueprint {
         minor_version: ConsensusManagerV1MinorVersion,
         api: &mut Y,
     ) -> Result<(), RuntimeError> {
+        let has_validator_jailing = match minor_version {
+            ConsensusManagerV1MinorVersion::Zero => false,
+            ConsensusManagerV1MinorVersion::One => true,
+        };
         let newly_registered = Self::register_update(true, api)?;
-        if !minor_version.has_validator_jailing() {
+        if !has_validator_jailing {
             return Ok(());
         }
 

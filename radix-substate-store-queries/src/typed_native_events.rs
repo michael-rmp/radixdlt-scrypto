@@ -67,7 +67,7 @@ fn resolve_typed_event_key_from_event_type_identifier(
             )
             .map(TypedNativeEventKey::from),
             CONSENSUS_MANAGER_PACKAGE => TypedConsensusManagerPackageEventKey::new(
-                &CONSENSUS_MANAGER_PACKAGE_DEFINITION,
+                &CONSENSUS_MANAGER_PACKAGE_DEFINITION_V1_0,
                 &blueprint_id.blueprint_name,
                 event_name,
             )

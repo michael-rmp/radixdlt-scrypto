@@ -323,6 +323,43 @@ fn validator_with_more_than_two_percent_of_stake_is_never_jailed() {
 }
 
 #[test]
+fn validator_falling_below_two_percent_starts_counting_from_zero() {
+    // validator 0: 3000 / 62000 = 4.8% of the stake
+    let mut stakes = equal_stakes(60);
+    stakes[0] = dec!(3000);
+    let mut t = JailingTestLedger::new(&stakes);
+    t.conclude_epochs(THRESHOLD + 10, &[0]);
+    assert_eq!(t.counter(0), 0);
+
+    // the owner (the only staker) unstakes 2500: 500 / 59500 = 0.8% of the stake
+    let key = t.keys[0];
+    let account = ComponentAddress::preallocated_account_from_public_key(&key);
+    let address = t.addresses[0];
+    let stake_unit = t.ledger.get_validator_info(address).stake_unit_resource;
+    let manifest = ManifestBuilder::new()
+        .lock_fee_from_faucet()
+        .withdraw_from_account(account, stake_unit, dec!(2500))
+        .take_all_from_worktop(stake_unit, "stake_units")
+        .unstake_validator(address, "stake_units")
+        .try_deposit_entire_worktop_or_abort(account, None)
+        .build();
+    t.ledger
+        .execute_manifest(manifest, vec![NonFungibleGlobalId::from_public_key(key)])
+        .expect_commit_success();
+
+    // The concluded epoch's validator set still has the old stake (exempt).
+    t.conclude_epoch(&[0]);
+    assert_eq!(t.counter(0), 0);
+    // From now on it counts - from zero: the exempt epochs do not count towards jailing.
+    t.conclude_epochs(THRESHOLD - 1, &[0]);
+    assert_eq!(t.counter(0), THRESHOLD - 1);
+    assert!(t.is_registered(0));
+    let receipt = t.conclude_epoch(&[0]);
+    assert_eq!(t.jailed_events(&receipt).len(), 1);
+    assert!(!t.is_registered(0));
+}
+
+#[test]
 fn register_resets_the_counter_and_prevents_jailing() {
     let mut t = JailingTestLedger::new(&equal_stakes(60));
 
@@ -377,14 +414,25 @@ fn combined_jailed_stake_is_limited_to_ten_percent() {
     t.conclude_epochs(THRESHOLD - 1, &missing);
     let receipt = t.conclude_epoch(&missing);
     assert_eq!(t.jailed_events(&receipt).len(), 6);
-    assert_eq!(
-        t.limit_events(&receipt),
-        vec![ValidatorJailingLimitReachedEvent {
-            epoch: Epoch::of(THRESHOLD + 1),
-            skipped_validators: 3,
-        }]
-    );
     assert_eq!(missing.iter().filter(|v| !t.is_registered(**v)).count(), 6);
+    // the limit event names exactly the 3 candidates which are still registered
+    let limit_events = t.limit_events(&receipt);
+    assert_eq!(limit_events.len(), 1);
+    assert_eq!(limit_events[0].epoch, Epoch::of(THRESHOLD + 1));
+    let still_registered: IndexSet<ComponentAddress> = missing
+        .iter()
+        .filter(|v| t.is_registered(**v))
+        .map(|v| t.addresses[*v])
+        .collect();
+    assert_eq!(limit_events[0].skipped_validators.len(), 3);
+    assert_eq!(
+        limit_events[0]
+            .skipped_validators
+            .iter()
+            .copied()
+            .collect::<IndexSet<_>>(),
+        still_registered
+    );
 
     // the skipped validators keep their counter and are jailed once the limit allows it
     let jailed: Vec<usize> = missing
@@ -406,7 +454,7 @@ fn combined_jailed_stake_is_limited_to_ten_percent() {
     assert_eq!(
         t.limit_events(&receipt)
             .iter()
-            .map(|e| e.skipped_validators)
+            .map(|e| e.skipped_validators.len())
             .collect::<Vec<_>>(),
         vec![2]
     );
@@ -420,14 +468,21 @@ fn at_least_fifty_registered_validators_remain() {
 
     let receipt = t.conclude_epochs(THRESHOLD, &missing);
     assert_eq!(t.jailed_events(&receipt).len(), 2);
+    assert_eq!((0..52).filter(|v| t.is_registered(*v)).count(), 50);
+    // the limit event names the one candidate which stays registered
+    let skipped: Vec<ComponentAddress> = missing
+        .iter()
+        .filter(|v| t.is_registered(**v))
+        .map(|v| t.addresses[*v])
+        .collect();
+    assert_eq!(skipped.len(), 1);
     assert_eq!(
         t.limit_events(&receipt),
         vec![ValidatorJailingLimitReachedEvent {
             epoch: Epoch::of(THRESHOLD + 1),
-            skipped_validators: 1,
+            skipped_validators: skipped,
         }]
     );
-    assert_eq!((0..52).filter(|v| t.is_registered(*v)).count(), 50);
 }
 
 #[test]

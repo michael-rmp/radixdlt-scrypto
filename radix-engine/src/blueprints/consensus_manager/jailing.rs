@@ -183,20 +183,20 @@ pub(crate) fn plan_jailing(
 /// not jailed, so it neither adds to the jailed stake nor reduces the number of remaining
 /// registered validators (it is not part of `registered_validator_count` anyway).
 ///
-/// Returns the jailed candidates (with their stake) and the number of candidates skipped because
-/// of the limits (once a limit is reached, the remaining candidates are not called, so this number
-/// may include candidates which are no longer registered). On an unexpected (arithmetic)
-/// condition, no further candidate is jailed.
+/// Returns the jailed candidates (with their stake) and the candidates skipped because of the
+/// limits (once a limit is reached, the remaining candidates are not called, so these may include
+/// candidates which are no longer registered). On an unexpected (arithmetic) condition, no further
+/// candidate is jailed.
 pub(crate) fn jail_within_limits<E>(
     candidates: &[(ComponentAddress, Decimal, u64)],
     active_set_stake: Decimal,
     jailed_stake: Decimal,
     registered_validator_count: usize,
     mut try_jail: impl FnMut(&ComponentAddress, u64) -> Result<bool, E>,
-) -> Result<(Vec<(ComponentAddress, Decimal)>, u32), E> {
+) -> Result<(Vec<(ComponentAddress, Decimal)>, Vec<ComponentAddress>), E> {
     let mut jailed = Vec::new();
     let Some(total_stake) = active_set_stake.checked_add(jailed_stake) else {
-        return Ok((jailed, 0));
+        return Ok((jailed, Vec::new()));
     };
     let mut jailed_stake = jailed_stake;
     let mut remaining_registered = registered_validator_count;
@@ -211,7 +211,10 @@ pub(crate) fn jail_within_limits<E>(
             (new_jailed_stake, within_stake_limit, within_count_limit)
         else {
             // Candidates are ordered by ascending stake, so no further candidate fits either.
-            let skipped = u32::try_from(candidates.len() - index).unwrap_or(u32::MAX);
+            let skipped = candidates[index..]
+                .iter()
+                .map(|(address, _, _)| *address)
+                .collect();
             return Ok((jailed, skipped));
         };
         if try_jail(address, *counter)? {
@@ -220,7 +223,7 @@ pub(crate) fn jail_within_limits<E>(
             remaining_registered = remaining_registered.saturating_sub(1);
         }
     }
-    Ok((jailed, 0))
+    Ok((jailed, Vec::new()))
 }
 
 impl ConsensusManagerBlueprint {
@@ -296,7 +299,7 @@ impl ConsensusManagerBlueprint {
                     jailing.epochs_without_proposal.shift_remove(&address);
                     jailing.jailed_validators.insert(address, stake);
                 }
-                if skipped > 0 {
+                if !skipped.is_empty() {
                     Runtime::emit_event(
                         api,
                         ValidatorJailingLimitReachedEvent {
@@ -455,7 +458,11 @@ mod tests {
         jailed_stake: Decimal,
         registered_validator_count: usize,
         unregistered: &[ComponentAddress],
-    ) -> (Vec<(ComponentAddress, Decimal)>, u32, usize) {
+    ) -> (
+        Vec<(ComponentAddress, Decimal)>,
+        Vec<ComponentAddress>,
+        usize,
+    ) {
         let mut calls = 0;
         let (jailed, skipped) = jail_within_limits::<()>(
             candidates,
@@ -476,7 +483,7 @@ mod tests {
         active_set_stake: Decimal,
         jailed_stake: Decimal,
         registered_validator_count: usize,
-    ) -> Option<(Vec<(ComponentAddress, Decimal)>, u32)> {
+    ) -> Option<(Vec<(ComponentAddress, Decimal)>, Vec<ComponentAddress>)> {
         let (jailed, skipped, _) = jail(
             candidates,
             active_set_stake,
@@ -494,7 +501,7 @@ mod tests {
         let (jailed, skipped, calls) =
             jail(&candidates, dec!(1000), Decimal::ZERO, 51, &[address(1)]);
         assert_eq!(jailed, vec![(address(2), dec!(1))]);
-        assert_eq!(skipped, 0);
+        assert!(skipped.is_empty());
         assert_eq!(calls, 2);
 
         // Stake limit: total = 90 => limit 9; the unregistered 5 does not use it up.
@@ -505,7 +512,7 @@ mod tests {
         ];
         let (jailed, skipped, _) = jail(&candidates, dec!(90), Decimal::ZERO, 100, &[address(2)]);
         assert_eq!(jailed, vec![(address(1), dec!(4)), (address(3), dec!(5))]);
-        assert_eq!(skipped, 0);
+        assert!(skipped.is_empty());
     }
 
     #[test]
@@ -513,7 +520,7 @@ mod tests {
         let candidates = vec![(address(1), dec!(1), 600), (address(2), dec!(1), 600)];
         let (jailed, skipped, calls) = jail(&candidates, dec!(1000), Decimal::ZERO, 50, &[]);
         assert!(jailed.is_empty());
-        assert_eq!(skipped, 2);
+        assert_eq!(skipped, vec![address(1), address(2)]);
         assert_eq!(calls, 0);
     }
 
@@ -598,12 +605,12 @@ mod tests {
         let (selected, skipped) =
             select_validators_to_jail(&candidates, dec!(90), Decimal::ZERO, 100).unwrap();
         assert_eq!(selected.len(), 2);
-        assert_eq!(skipped, 1);
+        assert_eq!(skipped, vec![address(3)]);
         // already jailed stake counts towards the limit
         let (selected, skipped) =
             select_validators_to_jail(&candidates, dec!(90), dec!(10), 100).unwrap();
         assert_eq!(selected.len(), 0);
-        assert_eq!(skipped, 3);
+        assert_eq!(skipped, vec![address(1), address(2), address(3)]);
     }
 
     #[test]
@@ -612,10 +619,10 @@ mod tests {
         let (selected, skipped) =
             select_validators_to_jail(&candidates, dec!(1000), Decimal::ZERO, 51).unwrap();
         assert_eq!(selected.len(), 1);
-        assert_eq!(skipped, 1);
+        assert_eq!(skipped, vec![address(2)]);
         let (selected, skipped) =
             select_validators_to_jail(&candidates, dec!(1000), Decimal::ZERO, 50).unwrap();
         assert_eq!(selected.len(), 0);
-        assert_eq!(skipped, 2);
+        assert_eq!(skipped, vec![address(1), address(2)]);
     }
 }

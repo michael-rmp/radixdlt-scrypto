@@ -25,6 +25,8 @@ pub struct EpochChangeEvent {
 pub struct ValidatorJailingLimitReachedEvent {
     /// The *concluded* epoch's number.
     pub epoch: Epoch,
-    /// The number of validators which fulfilled the jailing criteria, but were not jailed.
-    pub skipped_validators: u32,
+    /// The validators which fulfilled the jailing criteria, but were not jailed (in ascending
+    /// order of stake). Once a limit is reached, the remaining candidates are not called anymore,
+    /// so this may include validators which unregistered themselves during the concluded epoch.
+    pub skipped_validators: Vec<ComponentAddress>,
 }

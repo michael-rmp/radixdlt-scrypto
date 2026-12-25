@@ -34,7 +34,7 @@ STATE UPDATES: 2 entities
                      FieldSchema {
                        field: BlueprintPayloadDef::Static(
                          ScopedTypeId(
-                           SchemaHash(hex("d3334f2c88aa629f398d5406012421db9154d9203b6591da3b1bac4a8824ee42")),
+                           SchemaHash(hex("354a0240b5d2af04c1c02f986a46d45b520f714f481dc3f9842e7060573a513d")),
                            LocalTypeId::SchemaLocalIndex(
                              0u64,
                            ),
@@ -46,7 +46,7 @@ STATE UPDATES: 2 entities
                      FieldSchema {
                        field: BlueprintPayloadDef::Static(
                          ScopedTypeId(
-                           SchemaHash(hex("d3334f2c88aa629f398d5406012421db9154d9203b6591da3b1bac4a8824ee42")),
+                           SchemaHash(hex("354a0240b5d2af04c1c02f986a46d45b520f714f481dc3f9842e7060573a513d")),
                            LocalTypeId::SchemaLocalIndex(
                              4u64,
                            ),
@@ -58,7 +58,7 @@ STATE UPDATES: 2 entities
                      FieldSchema {
                        field: BlueprintPayloadDef::Static(
                          ScopedTypeId(
-                           SchemaHash(hex("d3334f2c88aa629f398d5406012421db9154d9203b6591da3b1bac4a8824ee42")),
+                           SchemaHash(hex("354a0240b5d2af04c1c02f986a46d45b520f714f481dc3f9842e7060573a513d")),
                            LocalTypeId::SchemaLocalIndex(
                              9u64,
                            ),
@@ -70,7 +70,7 @@ STATE UPDATES: 2 entities
                      FieldSchema {
                        field: BlueprintPayloadDef::Static(
                          ScopedTypeId(
-                           SchemaHash(hex("d3334f2c88aa629f398d5406012421db9154d9203b6591da3b1bac4a8824ee42")),
+                           SchemaHash(hex("354a0240b5d2af04c1c02f986a46d45b520f714f481dc3f9842e7060573a513d")),
                            LocalTypeId::SchemaLocalIndex(
                              12u64,
                            ),
@@ -82,7 +82,7 @@ STATE UPDATES: 2 entities
                      FieldSchema {
                        field: BlueprintPayloadDef::Static(
                          ScopedTypeId(
-                           SchemaHash(hex("d3334f2c88aa629f398d5406012421db9154d9203b6591da3b1bac4a8824ee42")),
+                           SchemaHash(hex("354a0240b5d2af04c1c02f986a46d45b520f714f481dc3f9842e7060573a513d")),
                            LocalTypeId::SchemaLocalIndex(
                              16u64,
                            ),
@@ -94,7 +94,7 @@ STATE UPDATES: 2 entities
                      FieldSchema {
                        field: BlueprintPayloadDef::Static(
                          ScopedTypeId(
-                           SchemaHash(hex("d3334f2c88aa629f398d5406012421db9154d9203b6591da3b1bac4a8824ee42")),
+                           SchemaHash(hex("354a0240b5d2af04c1c02f986a46d45b520f714f481dc3f9842e7060573a513d")),
                            LocalTypeId::SchemaLocalIndex(
                              20u64,
                            ),
@@ -106,7 +106,7 @@ STATE UPDATES: 2 entities
                      FieldSchema {
                        field: BlueprintPayloadDef::Static(
                          ScopedTypeId(
-                           SchemaHash(hex("d3334f2c88aa629f398d5406012421db9154d9203b6591da3b1bac4a8824ee42")),
+                           SchemaHash(hex("354a0240b5d2af04c1c02f986a46d45b520f714f481dc3f9842e7060573a513d")),
                            LocalTypeId::SchemaLocalIndex(
                              22u64,
                            ),
@@ -118,7 +118,7 @@ STATE UPDATES: 2 entities
                      FieldSchema {
                        field: BlueprintPayloadDef::Static(
                          ScopedTypeId(
-                           SchemaHash(hex("d3334f2c88aa629f398d5406012421db9154d9203b6591da3b1bac4a8824ee42")),
+                           SchemaHash(hex("354a0240b5d2af04c1c02f986a46d45b520f714f481dc3f9842e7060573a513d")),
                            LocalTypeId::SchemaLocalIndex(
                              24u64,
                            ),
@@ -141,7 +141,7 @@ STATE UPDATES: 2 entities
                      BlueprintKeyValueSchema {
                        key: BlueprintPayloadDef::Static(
                          ScopedTypeId(
-                           SchemaHash(hex("d3334f2c88aa629f398d5406012421db9154d9203b6591da3b1bac4a8824ee42")),
+                           SchemaHash(hex("354a0240b5d2af04c1c02f986a46d45b520f714f481dc3f9842e7060573a513d")),
                            LocalTypeId::WellKnown(
                              WellKnownTypeId(132u8),
                            ),
@@ -149,7 +149,7 @@ STATE UPDATES: 2 entities
                        ),
                        value: BlueprintPayloadDef::Static(
                          ScopedTypeId(
-                           SchemaHash(hex("d3334f2c88aa629f398d5406012421db9154d9203b6591da3b1bac4a8824ee42")),
+                           SchemaHash(hex("354a0240b5d2af04c1c02f986a46d45b520f714f481dc3f9842e7060573a513d")),
                            LocalTypeId::SchemaLocalIndex(
                              28u64,
                            ),
@@ -358,7 +358,7 @@ STATE UPDATES: 2 entities
                ),
                "ValidatorJailingLimitReachedEvent" => BlueprintPayloadDef::Static(
                  ScopedTypeId(
-                   SchemaHash(hex("d3334f2c88aa629f398d5406012421db9154d9203b6591da3b1bac4a8824ee42")),
+                   SchemaHash(hex("354a0240b5d2af04c1c02f986a46d45b520f714f481dc3f9842e7060573a513d")),
                    LocalTypeId::SchemaLocalIndex(
                      44u64,
                    ),
@@ -1258,7 +1258,7 @@ STATE UPDATES: 2 entities
          PackageCodeOriginalCodeV1(hex("000000000000001b")),
        )
   └─ Partition(1): 2 changes
-    ├─ Set: SchemaHash(d3334f2c88aa629f398d5406012421db9154d9203b6591da3b1bac4a8824ee42)
+    ├─ Set: SchemaHash(354a0240b5d2af04c1c02f986a46d45b520f714f481dc3f9842e7060573a513d)
        Value: KeyValueEntrySubstate::V1(
          KeyValueEntrySubstateV1 {
            value: Option::Some(
@@ -1674,10 +1674,15 @@ STATE UPDATES: 2 entities
                        LocalTypeId::SchemaLocalIndex(
                          6u64,
                        ),
-                       LocalTypeId::WellKnown(
-                         WellKnownTypeId(9u8),
+                       LocalTypeId::SchemaLocalIndex(
+                         45u64,
                        ),
                      ],
+                   },
+                   TypeKind::Array {
+                     element_type: LocalTypeId::WellKnown(
+                       WellKnownTypeId(132u8),
+                     ),
                    },
                  ],
                  type_metadata: [
@@ -2254,6 +2259,10 @@ STATE UPDATES: 2 entities
                        ),
                      ),
                    },
+                   TypeMetadata {
+                     type_name: Option::None,
+                     child_names: Option::None,
+                   },
                  ],
                  type_validations: [
                    TypeValidation::None,
@@ -2306,6 +2315,7 @@ STATE UPDATES: 2 entities
                        ),
                      ),
                    ),
+                   TypeValidation::None,
                    TypeValidation::None,
                    TypeValidation::None,
                    TypeValidation::None,

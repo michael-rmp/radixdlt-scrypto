@@ -7,24 +7,49 @@ use radix_engine_interface::blueprints::package::PackageDefinition;
 
 pub const VALIDATOR_ROLE: &str = "validator";
 
+/// The minor versions of the (v1) consensus manager package, i.e. the behaviour of the native code
+/// which is executing.
+///
+/// NOTE: This describes the executing code, NOT the protocol version the network currently runs:
+/// the original code always uses [`Self::Zero`], also after later protocol updates (otherwise
+/// replaying the ledger history would give different results).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Sbor)]
+pub enum ConsensusManagerV1MinorVersion {
+    /// Babylon ([`ConsensusManagerCode1`](radix_engine_interface::blueprints::package::NativeCodeId::ConsensusManagerCode1), and [`ConsensusManagerCode2`](radix_engine_interface::blueprints::package::NativeCodeId::ConsensusManagerCode2)
+    /// for the time-related exports).
+    Zero,
+    /// Flounder ([`ConsensusManagerCode3`](radix_engine_interface::blueprints::package::NativeCodeId::ConsensusManagerCode3)): validator jailing.
+    One,
+}
+
+impl ConsensusManagerV1MinorVersion {
+    /// The number of the minor version (used for `since_minor_version` of the state fields).
+    pub const fn number(self) -> u32 {
+        match self {
+            Self::Zero => 0,
+            Self::One => 1,
+        }
+    }
+
+    /// Whether this minor version jails validators which do not make successful proposals anymore
+    /// (see [`crate::blueprints::consensus_manager::ValidatorJailingSubstate`]).
+    pub const fn has_validator_jailing(self) -> bool {
+        match self {
+            Self::Zero => false,
+            Self::One => true,
+        }
+    }
+}
+
 pub struct ConsensusManagerNativePackage;
 
 impl ConsensusManagerNativePackage {
-    pub fn definition() -> PackageDefinition {
+    /// The package definition of the given minor version ([`ConsensusManagerV1MinorVersion::Zero`]
+    /// is used at genesis, later minor versions by the protocol updates introducing them).
+    pub fn definition(minor_version: ConsensusManagerV1MinorVersion) -> PackageDefinition {
         let blueprints = indexmap!(
-            CONSENSUS_MANAGER_BLUEPRINT.to_string() => ConsensusManagerBlueprint::definition(),
-            VALIDATOR_BLUEPRINT.to_string() => ValidatorBlueprint::definition(),
-        );
-
-        PackageDefinition { blueprints }
-    }
-
-    /// The package definition including validator jailing (used by the protocol update which
-    /// introduces it - the original [`Self::definition`] is used at genesis).
-    pub fn jailing_definition() -> PackageDefinition {
-        let blueprints = indexmap!(
-            CONSENSUS_MANAGER_BLUEPRINT.to_string() => ConsensusManagerBlueprint::jailing_definition(),
-            VALIDATOR_BLUEPRINT.to_string() => ValidatorBlueprint::jailing_definition(),
+            CONSENSUS_MANAGER_BLUEPRINT.to_string() => ConsensusManagerBlueprint::definition(minor_version),
+            VALIDATOR_BLUEPRINT.to_string() => ValidatorBlueprint::definition(minor_version),
         );
 
         PackageDefinition { blueprints }
@@ -47,7 +72,7 @@ impl ConsensusManagerNativePackage {
                     input.initial_config,
                     input.initial_time_ms,
                     input.initial_current_leader,
-                    false,
+                    ConsensusManagerV1MinorVersion::Zero,
                     api,
                 )?;
                 Ok(IndexedScryptoValue::from_typed(&rtn))
@@ -100,7 +125,7 @@ impl ConsensusManagerNativePackage {
                     input.round,
                     input.proposer_timestamp_ms,
                     input.leader_proposal_history,
-                    false,
+                    ConsensusManagerV1MinorVersion::Zero,
                     api,
                 )?;
 
@@ -124,7 +149,7 @@ impl ConsensusManagerNativePackage {
                 let _input: ValidatorRegisterInput = input.as_typed().map_err(|e| {
                     RuntimeError::ApplicationError(ApplicationError::InputDecodeError(e))
                 })?;
-                let rtn = ValidatorBlueprint::register(api)?;
+                let rtn = ValidatorBlueprint::register(ConsensusManagerV1MinorVersion::Zero, api)?;
                 Ok(IndexedScryptoValue::from_typed(&rtn))
             }
             VALIDATOR_UNREGISTER_IDENT => {
@@ -324,8 +349,9 @@ impl ConsensusManagerSecondsPrecisionNativeCode {
     }
 }
 
-/// The native code introducing validator jailing (see [`crate::blueprints::consensus_manager::ValidatorJailingSubstate`]).
-/// It only covers the exports whose behaviour changes; all other exports stay on the previous code.
+/// The native code of [`ConsensusManagerV1MinorVersion::One`], introducing validator jailing (see
+/// [`crate::blueprints::consensus_manager::ValidatorJailingSubstate`]). It only covers the exports
+/// whose behaviour changes; all other exports stay on the previous code.
 pub struct ConsensusManagerJailingNativeCode;
 
 impl ConsensusManagerJailingNativeCode {
@@ -356,7 +382,7 @@ impl ConsensusManagerJailingNativeCode {
                     input.initial_config,
                     input.initial_time_ms,
                     input.initial_current_leader,
-                    true,
+                    ConsensusManagerV1MinorVersion::One,
                     api,
                 )?;
                 Ok(IndexedScryptoValue::from_typed(&rtn))
@@ -369,7 +395,7 @@ impl ConsensusManagerJailingNativeCode {
                     input.round,
                     input.proposer_timestamp_ms,
                     input.leader_proposal_history,
-                    true,
+                    ConsensusManagerV1MinorVersion::One,
                     api,
                 )?;
 
@@ -379,7 +405,7 @@ impl ConsensusManagerJailingNativeCode {
                 let _input: ValidatorRegisterInput = input.as_typed().map_err(|e| {
                     RuntimeError::ApplicationError(ApplicationError::InputDecodeError(e))
                 })?;
-                let rtn = ValidatorBlueprint::register_with_jailing(api)?;
+                let rtn = ValidatorBlueprint::register(ConsensusManagerV1MinorVersion::One, api)?;
                 Ok(IndexedScryptoValue::from_typed(&rtn))
             }
             VALIDATOR_JAIL_IDENT => {

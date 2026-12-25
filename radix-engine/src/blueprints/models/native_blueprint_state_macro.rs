@@ -92,7 +92,7 @@ macro_rules! declare_native_blueprint_state {
                     field_type: $field_type:tt
                     $(, condition: $field_condition:expr)?
                     $(, transience: $field_transience:expr)?
-                    $(, extended_schema_only: $field_extended_schema_only:expr)?
+                    $(, since_minor_version: $field_since_minor_version:expr)?
                     $(,)? // Optional trailing comma
                 }
             ),*
@@ -196,32 +196,27 @@ macro_rules! declare_native_blueprint_state {
                 pub struct [<$blueprint_ident StateSchemaInit>];
 
                 impl [<$blueprint_ident StateSchemaInit>] {
-                    /// Creates the schema of the blueprint state, without the fields which are
-                    /// marked as `extended_schema_only` (i.e. fields added by a protocol update,
-                    /// which must not be part of the original schema).
+                    /// Creates the schema of the blueprint state of the original minor version
+                    /// (`0`), i.e. without the fields added in a later minor version.
                     pub fn create_schema_init(
                         type_aggregator: &mut TypeAggregator<ScryptoCustomTypeKind>,
                     ) -> BlueprintStateSchemaInit {
-                        Self::create_schema_init_internal(type_aggregator, false)
+                        Self::create_schema_init_for_minor_version(type_aggregator, 0)
                     }
 
-                    /// Creates the schema of the blueprint state, including the fields which are
-                    /// marked as `extended_schema_only`.
+                    /// Creates the schema of the blueprint state of the given minor version: it
+                    /// contains all fields whose `since_minor_version` (default `0`) is not
+                    /// greater than the given minor version. Fields added by a protocol update
+                    /// must only be appended, so that the indices of the existing fields stay.
                     #[allow(dead_code)]
-                    pub fn create_extended_schema_init(
+                    pub fn create_schema_init_for_minor_version(
                         type_aggregator: &mut TypeAggregator<ScryptoCustomTypeKind>,
-                    ) -> BlueprintStateSchemaInit {
-                        Self::create_schema_init_internal(type_aggregator, true)
-                    }
-
-                    fn create_schema_init_internal(
-                        type_aggregator: &mut TypeAggregator<ScryptoCustomTypeKind>,
-                        include_extended_schema_only_fields: bool,
+                        minor_version: u32,
                     ) -> BlueprintStateSchemaInit {
                         let mut fields = vec![];
                         $(
-                            let extended_schema_only: bool = optional_or_fallback!($({ $field_extended_schema_only })?, { false });
-                            if include_extended_schema_only_fields || !extended_schema_only {
+                            let since_minor_version: u32 = optional_or_fallback!($({ $field_since_minor_version })?, { 0 });
+                            if since_minor_version <= minor_version {
                                 fields.push(FieldSchema {
                                     field: map_type_ref!(
                                         $blueprint_ident,

@@ -86,7 +86,8 @@ pub fn generate_validator_jailing_state_updates<S: SubstateDatabase + ?Sized>(
     let reader = SystemDatabaseReader::new(db);
     let package_node_id = CONSENSUS_MANAGER_PACKAGE.into_node_id();
 
-    let mut new_definition = ConsensusManagerNativePackage::jailing_definition();
+    let mut new_definition =
+        ConsensusManagerNativePackage::definition(ConsensusManagerV1MinorVersion::One);
     let consensus_manager_init = new_definition
         .blueprints
         .swap_remove(CONSENSUS_MANAGER_BLUEPRINT)

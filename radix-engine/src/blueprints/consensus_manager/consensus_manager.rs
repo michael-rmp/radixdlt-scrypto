@@ -1,6 +1,7 @@
 use super::{
-    ConsensusManagerJailingV1, EpochChangeEvent, RoundChangeEvent, ValidatorCreator,
-    ValidatorJailingLimitReachedEvent, ValidatorJailingSubstate, ValidatorOwnerBadgeData,
+    ConsensusManagerJailingV1, ConsensusManagerV1MinorVersion, EpochChangeEvent, RoundChangeEvent,
+    ValidatorCreator, ValidatorJailingLimitReachedEvent, ValidatorJailingSubstate,
+    ValidatorOwnerBadgeData,
 };
 use crate::blueprints::consensus_manager::VALIDATOR_ROLE;
 use crate::errors::ApplicationError;
@@ -281,7 +282,7 @@ declare_native_blueprint_state! {
                 kind: StaticSingleVersioned,
             },
             condition: Condition::Always,
-            extended_schema_only: true,
+            since_minor_version: ConsensusManagerV1MinorVersion::One.number(),
         },
     },
     collections: {
@@ -353,25 +354,15 @@ pub const CONSENSUS_MANAGER_REGISTERED_VALIDATORS_BY_STAKE_INDEX: CollectionInde
 pub struct ConsensusManagerBlueprint;
 
 impl ConsensusManagerBlueprint {
-    /// The original (Babylon) blueprint definition.
-    pub fn definition() -> BlueprintDefinitionInit {
-        Self::definition_internal(false)
-    }
-
-    /// The blueprint definition including the validator jailing state and events.
-    pub fn jailing_definition() -> BlueprintDefinitionInit {
-        Self::definition_internal(true)
-    }
-
-    fn definition_internal(with_jailing: bool) -> BlueprintDefinitionInit {
+    /// The blueprint definition of the given minor version.
+    pub fn definition(minor_version: ConsensusManagerV1MinorVersion) -> BlueprintDefinitionInit {
         let mut aggregator = TypeAggregator::<ScryptoCustomTypeKind>::new();
 
         let feature_set = ConsensusManagerFeatureSet::all_features();
-        let state = if with_jailing {
-            ConsensusManagerStateSchemaInit::create_extended_schema_init(&mut aggregator)
-        } else {
-            ConsensusManagerStateSchemaInit::create_schema_init(&mut aggregator)
-        };
+        let state = ConsensusManagerStateSchemaInit::create_schema_init_for_minor_version(
+            &mut aggregator,
+            minor_version.number(),
+        );
 
         let mut functions = index_map_new();
         functions.insert(
@@ -483,7 +474,7 @@ impl ConsensusManagerBlueprint {
                 EpochChangeEvent
             ]
         };
-        if with_jailing {
+        if minor_version.has_validator_jailing() {
             event_schema.event_schema.insert(
                 ValidatorJailingLimitReachedEvent::EVENT_NAME.to_string(),
                 TypeRef::Static(
@@ -545,7 +536,7 @@ impl ConsensusManagerBlueprint {
         initial_config: ConsensusManagerConfig,
         initial_time_milli: i64,
         initial_current_leader: Option<ValidatorIndex>,
-        jailing_enabled: bool,
+        minor_version: ConsensusManagerV1MinorVersion,
         api: &mut Y,
     ) -> Result<(), RuntimeError> {
         if initial_config.max_validators > ValidatorIndex::MAX as u32 {
@@ -632,7 +623,7 @@ impl ConsensusManagerBlueprint {
                     ConsensusManagerField::ProposerMinuteTimestamp.field_index() => FieldValue::new(ConsensusManagerProposerMinuteTimestampFieldPayload::from_content_source(minute_timestamp)),
                     ConsensusManagerField::ProposerMilliTimestamp.field_index() => FieldValue::new(ConsensusManagerProposerMilliTimestampFieldPayload::from_content_source(milli_timestamp)),
             };
-            if jailing_enabled {
+            if minor_version.has_validator_jailing() {
                 fields.insert(
                     ConsensusManagerField::Jailing.field_index(),
                     FieldValue::new(ConsensusManagerJailingFieldPayload::from_content_source(
@@ -724,8 +715,13 @@ impl ConsensusManagerBlueprint {
                     ),
                 ))?;
 
-        // Genesis (`start`) is only ever executed with the original code, i.e. without jailing.
-        Self::epoch_change(post_genesis_epoch, &config_substate.config, false, api)?;
+        // Genesis (`start`) is only ever executed with the original code (minor version 0).
+        Self::epoch_change(
+            post_genesis_epoch,
+            &config_substate.config,
+            ConsensusManagerV1MinorVersion::Zero,
+            api,
+        )?;
         manager_substate.started = true;
         manager_substate.epoch = post_genesis_epoch;
         manager_substate.round = Round::zero();
@@ -933,7 +929,7 @@ impl ConsensusManagerBlueprint {
         round: Round,
         proposer_timestamp_milli: i64,
         proposal_history: LeaderProposalHistory,
-        jailing_enabled: bool,
+        minor_version: ConsensusManagerV1MinorVersion,
         api: &mut Y,
     ) -> Result<(), RuntimeError> {
         Self::check_non_decreasing_and_update_timestamps(proposer_timestamp_milli, api)?;
@@ -993,7 +989,7 @@ impl ConsensusManagerBlueprint {
                                 ConsensusManagerError::EpochMathOverflow,
                             ),
                         ))?;
-                Self::epoch_change(next_epoch, config, jailing_enabled, api)?;
+                Self::epoch_change(next_epoch, config, minor_version, api)?;
                 manager_substate.epoch = next_epoch;
                 manager_substate.round = Round::zero();
                 manager_substate.actual_epoch_start_milli = proposer_timestamp_milli;
@@ -1186,7 +1182,7 @@ impl ConsensusManagerBlueprint {
     fn epoch_change<Y: SystemApi<RuntimeError>>(
         next_epoch: Epoch,
         config: &ConsensusManagerConfig,
-        jailing_enabled: bool,
+        minor_version: ConsensusManagerV1MinorVersion,
         api: &mut Y,
     ) -> Result<(), RuntimeError> {
         // Read previous validator set
@@ -1225,7 +1221,7 @@ impl ConsensusManagerBlueprint {
         let concluded_epoch = next_epoch.previous().ok_or(RuntimeError::ApplicationError(
             ApplicationError::ConsensusManagerError(ConsensusManagerError::EpochMathOverflow),
         ))?;
-        let jailing_input = if jailing_enabled {
+        let jailing_input = if minor_version.has_validator_jailing() {
             Some((previous_validator_set.clone(), previous_statistics.clone()))
         } else {
             None

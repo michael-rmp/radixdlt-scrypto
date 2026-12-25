@@ -26,6 +26,10 @@ use radix_engine_interface::api::*;
 use radix_engine_interface::blueprints::consensus_manager::*;
 use radix_native_sdk::runtime::Runtime;
 
+// Integer types: counters of epochs and proposals are `u64` (like `Epoch`, `ProposalStatistic` and
+// `ValidatorApplyEmissionInput`), numbers of validators are `u32` (like
+// `ConsensusManagerConfig::max_validators`).
+
 /// The number of consecutive "lost" epochs after which a validator gets jailed.
 /// With the mainnet target epoch duration of 5 minutes, this corresponds to ~48 hours.
 pub const VALIDATOR_JAILING_EPOCHS_WITHOUT_PROPOSAL: u64 = 576;
@@ -248,14 +252,11 @@ impl ConsensusManagerBlueprint {
         jailing.epochs_without_proposal = plan.epochs_without_proposal;
 
         if !plan.candidates.is_empty() {
-            let mut jailed_stake = Decimal::ZERO;
-            let mut overflow = false;
-            for stake in jailing.jailed_validators.values() {
-                match jailed_stake.checked_add(*stake) {
-                    Some(sum) => jailed_stake = sum,
-                    None => overflow = true,
-                }
-            }
+            // `None` on an (unexpected) overflow, in which case nobody is jailed in this epoch.
+            let jailed_stake = jailing
+                .jailed_validators
+                .values()
+                .try_fold(Decimal::ZERO, |sum, stake| sum.checked_add(*stake));
 
             // We only need to know whether more than the minimum number of registered validators
             // remain - so we do not need to read more entries than that from the index.
@@ -270,7 +271,7 @@ impl ConsensusManagerBlueprint {
                 )?
                 .len();
 
-            if !overflow {
+            if let Some(jailed_stake) = jailed_stake {
                 let (jailed, skipped) = jail_within_limits(
                     &plan.candidates,
                     plan.active_set_stake,

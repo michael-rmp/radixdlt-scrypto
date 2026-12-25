@@ -19,7 +19,9 @@ use crate::object_modules::royalty::*;
 
 lazy_static! {
     pub static ref CONSENSUS_MANAGER_PACKAGE_DEFINITION: PackageDefinition =
-        ConsensusManagerNativePackage::definition();
+        ConsensusManagerNativePackage::definition(ConsensusManagerV1MinorVersion::Zero);
+    pub static ref CONSENSUS_MANAGER_PACKAGE_DEFINITION_V1_1: PackageDefinition =
+        ConsensusManagerNativePackage::definition(ConsensusManagerV1MinorVersion::One);
     pub static ref ACCOUNT_PACKAGE_DEFINITION: PackageDefinition =
         AccountNativePackage::definition();
     pub static ref IDENTITY_PACKAGE_DEFINITION: PackageDefinition =

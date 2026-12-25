@@ -215,17 +215,8 @@ enum UpdateSecondaryIndex {
 pub struct ValidatorBlueprint;
 
 impl ValidatorBlueprint {
-    /// The original (Babylon) blueprint definition.
-    pub fn definition() -> BlueprintDefinitionInit {
-        Self::definition_internal(false)
-    }
-
-    /// The blueprint definition including the `jail` method and the jailing event.
-    pub fn jailing_definition() -> BlueprintDefinitionInit {
-        Self::definition_internal(true)
-    }
-
-    fn definition_internal(with_jailing: bool) -> BlueprintDefinitionInit {
+    /// The blueprint definition of the given minor version.
+    pub fn definition(minor_version: ConsensusManagerV1MinorVersion) -> BlueprintDefinitionInit {
         let mut aggregator = TypeAggregator::<ScryptoCustomTypeKind>::new();
 
         let feature_set = ValidatorFeatureSet::all_features();
@@ -492,7 +483,7 @@ impl ValidatorBlueprint {
             },
         );
 
-        if with_jailing {
+        if minor_version.has_validator_jailing() {
             functions.insert(
                 VALIDATOR_JAIL_IDENT.to_string(),
                 FunctionSchemaInit {
@@ -522,7 +513,7 @@ impl ValidatorBlueprint {
                 ValidatorRewardAppliedEvent
             ]
         };
-        if with_jailing {
+        if minor_version.has_validator_jailing() {
             event_schema.event_schema.insert(
                 ValidatorJailedEvent::EVENT_NAME.to_string(),
                 TypeRef::Static(
@@ -557,7 +548,7 @@ impl ValidatorBlueprint {
                 VALIDATOR_APPLY_REWARD_IDENT => MethodAccessibility::OuterObjectOnly;
             }
         };
-        if with_jailing {
+        if minor_version.has_validator_jailing() {
             method_auth.methods.insert(
                 MethodKey::new(VALIDATOR_JAIL_IDENT),
                 MethodAccessibility::OuterObjectOnly,
@@ -588,23 +579,19 @@ impl ValidatorBlueprint {
         }
     }
 
-    pub fn register<Y: SystemApi<RuntimeError>>(api: &mut Y) -> Result<(), RuntimeError> {
-        Self::register_update(true, api)?;
-        Ok(())
-    }
-
-    pub fn unregister<Y: SystemApi<RuntimeError>>(api: &mut Y) -> Result<(), RuntimeError> {
-        Self::register_update(false, api)?;
-        Ok(())
-    }
-
-    /// `register`, with validator jailing enabled: registers the validator (also releasing it if
-    /// it was jailed), or - if it is already registered - resets its counter of consecutive epochs
-    /// without any successful proposal, so that it does not get jailed.
-    pub fn register_with_jailing<Y: SystemApi<RuntimeError>>(
+    /// Registers the validator. With validator jailing (see
+    /// [`ConsensusManagerV1MinorVersion::has_validator_jailing`]), this also removes the jailing
+    /// state of the validator: a jailed validator is released, and the counter of consecutive
+    /// epochs without any successful proposal of an already registered validator is reset (so that
+    /// it does not get jailed).
+    pub fn register<Y: SystemApi<RuntimeError>>(
+        minor_version: ConsensusManagerV1MinorVersion,
         api: &mut Y,
     ) -> Result<(), RuntimeError> {
         let newly_registered = Self::register_update(true, api)?;
+        if !minor_version.has_validator_jailing() {
+            return Ok(());
+        }
 
         let validator_address: ComponentAddress =
             ComponentAddress::new_or_panic(api.actor_get_node_id(ACTOR_REF_GLOBAL)?.into());
@@ -624,6 +611,11 @@ impl ValidatorBlueprint {
         }
         api.field_close(handle)?;
 
+        Ok(())
+    }
+
+    pub fn unregister<Y: SystemApi<RuntimeError>>(api: &mut Y) -> Result<(), RuntimeError> {
+        Self::register_update(false, api)?;
         Ok(())
     }
 

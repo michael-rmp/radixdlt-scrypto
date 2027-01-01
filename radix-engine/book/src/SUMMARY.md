@@ -68,6 +68,8 @@
   - [Component Royalties Object Module](native/royalties/component_royalties.md)
 - [Metadata](native/metadata/README.md)
   - [Metadata Object Module](native/metadata/object_module.md)
+- [Consensus Manager](native/consensus_manager/README.md)
+  - [Validator Jailing](native/consensus_manager/validator_jailing.md)
 
 # Protocol
 - [Genesis Bootstrap](protocol/genesis_bootstrap.md)

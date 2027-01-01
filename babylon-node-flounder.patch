@@ -1,0 +1,635 @@
+From 908d0b96f6f34984afcc6180140ce54850e20547 Mon Sep 17 00:00:00 2001
+From: michael-rmp <Michael@Radixscan.io>
+Date: Thu, 24 Dec 2026 15:14:35 +0100
+Subject: [PATCH] Flounder (validator jailing proposal) node changes
+
+Registers the flounder protocol version, its enactment on test networks
+and the Core API mapping of the new consensus manager Jailing field.
+Scrypto is taken from the validator-jailing branch of
+michael-rmp/radixdlt-scrypto.
+---
+ .../com/radixdlt/protocol/ProtocolConfig.java |  4 +-
+ core-rust/Cargo.lock                          | 76 +++++++++----------
+ core-rust/Cargo.toml                          | 24 +++---
+ .../src/core_api/conversions/addressing.rs    |  6 ++
+ .../substates/consensus_manager.rs            | 42 ++++++++++
+ .../conversions/substates/substate.rs         |  5 ++
+ .../consensus_manager_field_jailing_value.rs  | 33 ++++++++
+ .../src/core_api/generated/models/mod.rs      |  2 +
+ .../src/core_api/generated/models/substate.rs |  7 ++
+ .../generated/models/substate_type.rs         |  3 +
+ .../src/protocol/protocol_config.rs           | 10 +++
+ .../testnet_protocol_config.rs                |  3 +
+ .../definitions/flounder_definition.rs        | 20 +++++
+ .../protocol_updates/definitions/mod.rs       |  2 +
+ .../protocol_content_overrides.rs             | 12 +++
+ 15 files changed, 198 insertions(+), 51 deletions(-)
+ create mode 100644 core-rust/core-api-server/src/core_api/generated/models/consensus_manager_field_jailing_value.rs
+ create mode 100644 core-rust/state-manager/src/protocol/protocol_updates/definitions/flounder_definition.rs
+
+diff --git a/core-rust-bridge/src/main/java/com/radixdlt/protocol/ProtocolConfig.java b/core-rust-bridge/src/main/java/com/radixdlt/protocol/ProtocolConfig.java
+index c297619702..5d34e03782 100644
+--- a/core-rust-bridge/src/main/java/com/radixdlt/protocol/ProtocolConfig.java
++++ b/core-rust-bridge/src/main/java/com/radixdlt/protocol/ProtocolConfig.java
+@@ -90,6 +90,7 @@ public record ProtocolConfig(
+   public static final String CUTTLEFISH_PART1_PROTOCOL_VERSION_NAME = "cuttlefish";
+   public static final String CUTTLEFISH_PART2_PROTOCOL_VERSION_NAME = "cuttlefish-part2";
+   public static final String EAGLE_RAY_PROTOCOL_VERSION_NAME = "eagle-ray";
++  public static final String FLOUNDER_PROTOCOL_VERSION_NAME = "flounder";
+ 
+   public static ImmutableList<String> VERSION_NAMES =
+       ImmutableList.of(
+@@ -98,7 +99,8 @@ public record ProtocolConfig(
+           BOTTLENOSE_PROTOCOL_VERSION_NAME,
+           CUTTLEFISH_PART1_PROTOCOL_VERSION_NAME,
+           CUTTLEFISH_PART2_PROTOCOL_VERSION_NAME,
+-          EAGLE_RAY_PROTOCOL_VERSION_NAME);
++          EAGLE_RAY_PROTOCOL_VERSION_NAME,
++          FLOUNDER_PROTOCOL_VERSION_NAME);
+ 
+   public static final String LATEST_PROTOCOL_VERSION_NAME =
+       VERSION_NAMES.get(VERSION_NAMES.size() - 1);
+diff --git a/core-rust/Cargo.lock b/core-rust/Cargo.lock
+index d3f82f5177..4e285868f8 100644
+--- a/core-rust/Cargo.lock
++++ b/core-rust/Cargo.lock
+@@ -1750,8 +1750,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-blueprint-schema-init"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "bitflags 1.3.2",
+  "radix-common",
+@@ -1761,8 +1761,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-common"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "bech32",
+  "blake2",
+@@ -1787,8 +1787,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-common-derive"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "paste",
+  "proc-macro2",
+@@ -1799,8 +1799,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-engine"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "bitflags 1.3.2",
+  "colored",
+@@ -1830,8 +1830,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-engine-interface"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "bitflags 1.3.2",
+  "const-sha1",
+@@ -1851,16 +1851,16 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-engine-profiling"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "fixedstr",
+ ]
+ 
+ [[package]]
+ name = "radix-engine-profiling-derive"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+@@ -1870,8 +1870,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-engine-toolkit-common"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "radix-common",
+  "radix-engine",
+@@ -1884,8 +1884,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-native-sdk"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "radix-common",
+  "radix-engine-interface",
+@@ -1895,8 +1895,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-rust"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "indexmap 2.7.0",
+  "preinterpret",
+@@ -1905,8 +1905,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-sbor-derive"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+@@ -1916,8 +1916,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-substate-store-impls"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "hex",
+  "itertools",
+@@ -1930,8 +1930,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-substate-store-interface"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "hex",
+  "itertools",
+@@ -1942,8 +1942,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-substate-store-queries"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "hex",
+  "itertools",
+@@ -1959,8 +1959,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-transaction-scenarios"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "hex",
+  "itertools",
+@@ -1979,8 +1979,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "radix-transactions"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "annotate-snippets",
+  "bech32",
+@@ -2152,8 +2152,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "sbor"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "const-sha1",
+  "hex",
+@@ -2166,8 +2166,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "sbor-derive"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "proc-macro2",
+  "sbor-derive-common",
+@@ -2176,8 +2176,8 @@ dependencies = [
+ 
+ [[package]]
+ name = "sbor-derive-common"
+-version = "1.4.0"
+-source = "git+https://github.com/radixdlt/radixdlt-scrypto?tag=eagle-ray-25e5fff4#25e5fff46a7037d460f4f135647a8233e2360195"
++version = "1.4.0-dev"
++source = "git+https://github.com/michael-rmp/radixdlt-scrypto?branch=validator-jailing#50f76ff51b892507dab75a1802861b41ee7b9b12"
+ dependencies = [
+  "const-sha1",
+  "indexmap 2.7.0",
+diff --git a/core-rust/Cargo.toml b/core-rust/Cargo.toml
+index 19cf0d9cde..f9d713d0f1 100644
+--- a/core-rust/Cargo.toml
++++ b/core-rust/Cargo.toml
+@@ -26,18 +26,18 @@ resolver = "2"
+ # Then use tag="release_name-BLAH" in the below dependencies.
+ # =================================================================
+ 
+-sbor = { git = "https://github.com/radixdlt/radixdlt-scrypto", tag = "eagle-ray-25e5fff4", features = ["serde"] }
+-radix-transactions = { git = "https://github.com/radixdlt/radixdlt-scrypto", tag = "eagle-ray-25e5fff4" }
+-radix-transaction-scenarios = { git = "https://github.com/radixdlt/radixdlt-scrypto", tag = "eagle-ray-25e5fff4" }
+-radix-common = { git = "https://github.com/radixdlt/radixdlt-scrypto", tag = "eagle-ray-25e5fff4", features = ["serde"] }
+-radix-engine-interface = { git = "https://github.com/radixdlt/radixdlt-scrypto", tag = "eagle-ray-25e5fff4" }
+-radix-engine = { git = "https://github.com/radixdlt/radixdlt-scrypto", tag = "eagle-ray-25e5fff4" }
+-radix-substate-store-impls = { git = "https://github.com/radixdlt/radixdlt-scrypto", tag = "eagle-ray-25e5fff4" }
+-radix-substate-store-interface = { git = "https://github.com/radixdlt/radixdlt-scrypto", tag = "eagle-ray-25e5fff4" }
+-radix-substate-store-queries = { git = "https://github.com/radixdlt/radixdlt-scrypto", tag = "eagle-ray-25e5fff4" }
+-radix-rust = { git = "https://github.com/radixdlt/radixdlt-scrypto", tag = "eagle-ray-25e5fff4", features = ["serde"] }
+-radix-blueprint-schema-init = { git = "https://github.com/radixdlt/radixdlt-scrypto", tag = "eagle-ray-25e5fff4", features = ["serde"] }
+-radix-engine-toolkit-common = { git = "https://github.com/radixdlt/radixdlt-scrypto", tag = "eagle-ray-25e5fff4" }
++sbor = { git = "https://github.com/michael-rmp/radixdlt-scrypto", branch = "validator-jailing", features = ["serde"] }
++radix-transactions = { git = "https://github.com/michael-rmp/radixdlt-scrypto", branch = "validator-jailing" }
++radix-transaction-scenarios = { git = "https://github.com/michael-rmp/radixdlt-scrypto", branch = "validator-jailing" }
++radix-common = { git = "https://github.com/michael-rmp/radixdlt-scrypto", branch = "validator-jailing", features = ["serde"] }
++radix-engine-interface = { git = "https://github.com/michael-rmp/radixdlt-scrypto", branch = "validator-jailing" }
++radix-engine = { git = "https://github.com/michael-rmp/radixdlt-scrypto", branch = "validator-jailing" }
++radix-substate-store-impls = { git = "https://github.com/michael-rmp/radixdlt-scrypto", branch = "validator-jailing" }
++radix-substate-store-interface = { git = "https://github.com/michael-rmp/radixdlt-scrypto", branch = "validator-jailing" }
++radix-substate-store-queries = { git = "https://github.com/michael-rmp/radixdlt-scrypto", branch = "validator-jailing" }
++radix-rust = { git = "https://github.com/michael-rmp/radixdlt-scrypto", branch = "validator-jailing", features = ["serde"] }
++radix-blueprint-schema-init = { git = "https://github.com/michael-rmp/radixdlt-scrypto", branch = "validator-jailing", features = ["serde"] }
++radix-engine-toolkit-common = { git = "https://github.com/michael-rmp/radixdlt-scrypto", branch = "validator-jailing" }
+ 
+ itertools = { version = "=0.10.5" }
+ jni = { version = "=0.19.0" }
+diff --git a/core-rust/core-api-server/src/core_api/conversions/addressing.rs b/core-rust/core-api-server/src/core_api/conversions/addressing.rs
+index f019bcbaeb..d68a401024 100644
+--- a/core-rust/core-api-server/src/core_api/conversions/addressing.rs
++++ b/core-rust/core-api-server/src/core_api/conversions/addressing.rs
+@@ -332,6 +332,12 @@ pub fn to_api_substate_id(
+             SubstateType::ConsensusManagerFieldCurrentTime,
+             models::PartitionKind::Field,
+         ),
++        TypedSubstateKey::MainModule(TypedMainModuleSubstateKey::ConsensusManager(
++            ConsensusManagerTypedSubstateKey::Field(ConsensusManagerField::Jailing),
++        )) => (
++            SubstateType::ConsensusManagerFieldJailing,
++            models::PartitionKind::Field,
++        ),
+         TypedSubstateKey::MainModule(TypedMainModuleSubstateKey::ConsensusManager(
+             ConsensusManagerTypedSubstateKey::Field(ConsensusManagerField::ValidatorRewards),
+         )) => (
+diff --git a/core-rust/core-api-server/src/core_api/conversions/substates/consensus_manager.rs b/core-rust/core-api-server/src/core_api/conversions/substates/consensus_manager.rs
+index 2097018bc2..a83058dcd3 100644
+--- a/core-rust/core-api-server/src/core_api/conversions/substates/consensus_manager.rs
++++ b/core-rust/core-api-server/src/core_api/conversions/substates/consensus_manager.rs
+@@ -322,6 +322,48 @@ pub fn to_api_epoch_change_condition(
+     })
+ }
+ 
++pub fn to_api_jailing_substate(
++    context: &MappingContext,
++    substate: &ConsensusManagerJailingFieldSubstate,
++) -> Result<models::Substate, MappingError> {
++    Ok(field_substate_single_versioned!(
++        substate,
++        ConsensusManagerFieldJailing,
++        ValidatorJailingSubstate {
++            epochs_without_proposal,
++            jailed_validators,
++            stake_refresh_cursor,
++        } => {
++            let epochs_without_proposal = epochs_without_proposal
++                .iter()
++                .map(|(address, epochs)| {
++                    Ok(models::ValidatorEpochsWithoutProposal {
++                        validator_address: to_api_component_address(context, address)?,
++                        epochs_without_proposal: to_api_ten_trillion_capped_u64(
++                            *epochs,
++                            "epochs_without_proposal",
++                        )?,
++                    })
++                })
++                .collect::<Result<_, MappingError>>()?;
++            let jailed_validators = jailed_validators
++                .iter()
++                .map(|(address, stake)| {
++                    Ok(models::JailedValidator {
++                        validator_address: to_api_component_address(context, address)?,
++                        stake: to_api_decimal(stake),
++                    })
++                })
++                .collect::<Result<_, MappingError>>()?;
++        },
++        Value {
++            epochs_without_proposal,
++            jailed_validators,
++            stake_refresh_cursor: *stake_refresh_cursor as i64,
++        }
++    ))
++}
++
+ pub fn to_api_current_time_substate(
+     substate: &ConsensusManagerProposerMilliTimestampFieldSubstate,
+ ) -> Result<models::Substate, MappingError> {
+diff --git a/core-rust/core-api-server/src/core_api/conversions/substates/substate.rs b/core-rust/core-api-server/src/core_api/conversions/substates/substate.rs
+index 5a3ab38922..fd55ce4acb 100644
+--- a/core-rust/core-api-server/src/core_api/conversions/substates/substate.rs
++++ b/core-rust/core-api-server/src/core_api/conversions/substates/substate.rs
+@@ -160,6 +160,11 @@ pub fn to_api_substate(
+                 ConsensusManagerTypedFieldSubstateValue::ProposerMilliTimestamp(substate),
+             ),
+         )) => to_api_current_time_substate(substate)?,
++        TypedSubstateValue::MainModule(TypedMainModuleSubstateValue::ConsensusManager(
++            ConsensusManagerTypedSubstateValue::Field(
++                ConsensusManagerTypedFieldSubstateValue::Jailing(substate),
++            ),
++        )) => to_api_jailing_substate(context, substate)?,
+         TypedSubstateValue::MainModule(TypedMainModuleSubstateValue::ConsensusManager(
+             ConsensusManagerTypedSubstateValue::Field(
+                 ConsensusManagerTypedFieldSubstateValue::ValidatorRewards(substate),
+diff --git a/core-rust/core-api-server/src/core_api/generated/models/consensus_manager_field_jailing_value.rs b/core-rust/core-api-server/src/core_api/generated/models/consensus_manager_field_jailing_value.rs
+new file mode 100644
+index 0000000000..c75db17eb1
+--- /dev/null
++++ b/core-rust/core-api-server/src/core_api/generated/models/consensus_manager_field_jailing_value.rs
+@@ -0,0 +1,33 @@
++/*
++ * NOTE (local jailing testnet): hand-written in the style of the generated models. For a PR, add
++ * the types to core-api-schema.yaml and regenerate instead.
++ */
++
++#[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
++pub struct ConsensusManagerFieldJailingValue {
++    /// The validators of the active set with at least one epoch without a successful proposal.
++    #[serde(rename = "epochs_without_proposal")]
++    pub epochs_without_proposal: Vec<crate::core_api::generated::models::ValidatorEpochsWithoutProposal>,
++    /// The validators jailed by the consensus manager, with their last known stake.
++    #[serde(rename = "jailed_validators")]
++    pub jailed_validators: Vec<crate::core_api::generated::models::JailedValidator>,
++    #[serde(rename = "stake_refresh_cursor")]
++    pub stake_refresh_cursor: i64,
++}
++
++#[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
++pub struct ValidatorEpochsWithoutProposal {
++    #[serde(rename = "validator_address")]
++    pub validator_address: String,
++    #[serde(rename = "epochs_without_proposal")]
++    pub epochs_without_proposal: i64,
++}
++
++#[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
++pub struct JailedValidator {
++    #[serde(rename = "validator_address")]
++    pub validator_address: String,
++    /// The string-encoded decimal stake of the validator (refreshed round-robin).
++    #[serde(rename = "stake")]
++    pub stake: String,
++}
+diff --git a/core-rust/core-api-server/src/core_api/generated/models/mod.rs b/core-rust/core-api-server/src/core_api/generated/models/mod.rs
+index 2776073d34..8a410f7793 100644
+--- a/core-rust/core-api-server/src/core_api/generated/models/mod.rs
++++ b/core-rust/core-api-server/src/core_api/generated/models/mod.rs
+@@ -199,6 +199,8 @@ pub use self::consensus_manager_field_current_time_substate::ConsensusManagerFie
+ pub mod consensus_manager_field_current_time_substate_all_of;
+ pub use self::consensus_manager_field_current_time_substate_all_of::ConsensusManagerFieldCurrentTimeSubstateAllOf;
+ pub mod consensus_manager_field_current_time_value;
++pub mod consensus_manager_field_jailing_value;
++pub use self::consensus_manager_field_jailing_value::{ConsensusManagerFieldJailingValue, JailedValidator, ValidatorEpochsWithoutProposal};
+ pub use self::consensus_manager_field_current_time_value::ConsensusManagerFieldCurrentTimeValue;
+ pub mod consensus_manager_field_current_validator_set_substate;
+ pub use self::consensus_manager_field_current_validator_set_substate::ConsensusManagerFieldCurrentValidatorSetSubstate;
+diff --git a/core-rust/core-api-server/src/core_api/generated/models/substate.rs b/core-rust/core-api-server/src/core_api/generated/models/substate.rs
+index 95ff409e3c..00a4767661 100644
+--- a/core-rust/core-api-server/src/core_api/generated/models/substate.rs
++++ b/core-rust/core-api-server/src/core_api/generated/models/substate.rs
+@@ -112,6 +112,13 @@ pub enum Substate {
+         #[serde(rename = "value")]
+         value: Box<crate::core_api::generated::models::ConsensusManagerFieldCurrentTimeValue>,
+     },
++    #[serde(rename="ConsensusManagerFieldJailing")]
++    ConsensusManagerFieldJailingSubstate {
++        #[serde(rename = "is_locked")]
++        is_locked: bool,
++        #[serde(rename = "value")]
++        value: Box<crate::core_api::generated::models::ConsensusManagerFieldJailingValue>,
++    },
+     #[serde(rename="ConsensusManagerFieldCurrentTimeRoundedToMinutes")]
+     ConsensusManagerFieldCurrentTimeRoundedToMinutesSubstate {
+         #[serde(rename = "is_locked")]
+diff --git a/core-rust/core-api-server/src/core_api/generated/models/substate_type.rs b/core-rust/core-api-server/src/core_api/generated/models/substate_type.rs
+index 6dcf34d8f8..724870e533 100644
+--- a/core-rust/core-api-server/src/core_api/generated/models/substate_type.rs
++++ b/core-rust/core-api-server/src/core_api/generated/models/substate_type.rs
+@@ -90,6 +90,8 @@ pub enum SubstateType {
+     ConsensusManagerFieldCurrentTimeRoundedToMinutes,
+     #[serde(rename = "ConsensusManagerFieldCurrentTime")]
+     ConsensusManagerFieldCurrentTime,
++    #[serde(rename = "ConsensusManagerFieldJailing")]
++    ConsensusManagerFieldJailing,
+     #[serde(rename = "ConsensusManagerFieldValidatorRewards")]
+     ConsensusManagerFieldValidatorRewards,
+     #[serde(rename = "ConsensusManagerRegisteredValidatorsByStakeIndexEntry")]
+@@ -169,6 +171,7 @@ impl ToString for SubstateType {
+             Self::ConsensusManagerFieldCurrentProposalStatistic => String::from("ConsensusManagerFieldCurrentProposalStatistic"),
+             Self::ConsensusManagerFieldCurrentTimeRoundedToMinutes => String::from("ConsensusManagerFieldCurrentTimeRoundedToMinutes"),
+             Self::ConsensusManagerFieldCurrentTime => String::from("ConsensusManagerFieldCurrentTime"),
++            Self::ConsensusManagerFieldJailing => String::from("ConsensusManagerFieldJailing"),
+             Self::ConsensusManagerFieldValidatorRewards => String::from("ConsensusManagerFieldValidatorRewards"),
+             Self::ConsensusManagerRegisteredValidatorsByStakeIndexEntry => String::from("ConsensusManagerRegisteredValidatorsByStakeIndexEntry"),
+             Self::ValidatorFieldState => String::from("ValidatorFieldState"),
+diff --git a/core-rust/state-manager/src/protocol/protocol_config.rs b/core-rust/state-manager/src/protocol/protocol_config.rs
+index b8f2c0e2f7..b193c8fdcc 100644
+--- a/core-rust/state-manager/src/protocol/protocol_config.rs
++++ b/core-rust/state-manager/src/protocol/protocol_config.rs
+@@ -15,6 +15,7 @@ const CUTTLEFISH_PART1_PROTOCOL_VERSION: &str = "cuttlefish";
+ const CUTTLEFISH_PART2_PROTOCOL_VERSION: &str = "cuttlefish-part2";
+ const DUGONG_PROTOCOL_VERSION: &str = "dugong";
+ const EAGLE_RAY_PROTOCOL_VERSION: &str = "eagle-ray";
++const FLOUNDER_PROTOCOL_VERSION: &str = "flounder";
+ 
+ pub enum ResolvedProtocolVersion {
+     Babylon,
+@@ -24,6 +25,7 @@ pub enum ResolvedProtocolVersion {
+     CuttlefishPart2,
+     Dugong,
+     EagleRay,
++    Flounder,
+     Custom(ProtocolVersionName),
+     Test(ProtocolVersionName),
+ }
+@@ -38,6 +40,7 @@ impl ResolvedProtocolVersion {
+             CUTTLEFISH_PART2_PROTOCOL_VERSION => Some(ResolvedProtocolVersion::CuttlefishPart2),
+             DUGONG_PROTOCOL_VERSION => Some(ResolvedProtocolVersion::Dugong),
+             EAGLE_RAY_PROTOCOL_VERSION => Some(ResolvedProtocolVersion::EagleRay),
++            FLOUNDER_PROTOCOL_VERSION => Some(ResolvedProtocolVersion::Flounder),
+             // Updates starting "custom-" are intended for use with tests, where the thresholds and config are injected on all nodes
+             name_string if CustomProtocolUpdateDefinition::matches(name_string) => Some(
+                 ResolvedProtocolVersion::Custom(protocol_version_name.clone()),
+@@ -59,6 +62,7 @@ impl ResolvedProtocolVersion {
+             ResolvedProtocolVersion::CuttlefishPart2 => Some(ProtocolVersion::CuttlefishPart2),
+             ResolvedProtocolVersion::Dugong => Some(ProtocolVersion::Dugong),
+             ResolvedProtocolVersion::EagleRay => Some(ProtocolVersion::EagleRay),
++            ResolvedProtocolVersion::Flounder => Some(ProtocolVersion::Flounder),
+             ResolvedProtocolVersion::Custom { .. } => None,
+             ResolvedProtocolVersion::Test { .. } => None,
+         }
+@@ -77,6 +81,7 @@ impl ResolvedProtocolVersion {
+             }
+             ResolvedProtocolVersion::Dugong => Box::new(DugongProtocolUpdateDefinition),
+             ResolvedProtocolVersion::EagleRay => Box::new(EagleRayProtocolUpdateDefinition),
++            ResolvedProtocolVersion::Flounder => Box::new(FlounderProtocolUpdateDefinition),
+             ResolvedProtocolVersion::Custom(..) => Box::new(CustomProtocolUpdateDefinition),
+             ResolvedProtocolVersion::Test(name) => {
+                 Box::new(TestProtocolUpdateDefinition::new(name.clone()))
+@@ -226,6 +231,10 @@ impl ProtocolVersionName {
+         Self::of(EAGLE_RAY_PROTOCOL_VERSION).unwrap()
+     }
+ 
++    pub fn flounder() -> Self {
++        Self::of(FLOUNDER_PROTOCOL_VERSION).unwrap()
++    }
++
+     pub fn for_engine(version: ProtocolVersion) -> Self {
+         match version {
+             ProtocolVersion::Unbootstrapped => panic!("Unbootstrapped is not supported!"),
+@@ -236,6 +245,7 @@ impl ProtocolVersionName {
+             ProtocolVersion::CuttlefishPart2 => Self::cuttlefish_part2(),
+             ProtocolVersion::Dugong => Self::dugong(),
+             ProtocolVersion::EagleRay => Self::eagle_ray(),
++            ProtocolVersion::Flounder => Self::flounder(),
+         }
+     }
+ 
+diff --git a/core-rust/state-manager/src/protocol/protocol_configs/testnet_protocol_config.rs b/core-rust/state-manager/src/protocol/protocol_configs/testnet_protocol_config.rs
+index 9bfe053e2b..112567dc13 100644
+--- a/core-rust/state-manager/src/protocol/protocol_configs/testnet_protocol_config.rs
++++ b/core-rust/state-manager/src/protocol/protocol_configs/testnet_protocol_config.rs
+@@ -22,5 +22,8 @@ pub fn testnet_protocol_config() -> ProtocolConfig {
+         ProtocolVersionName::eagle_ray() => EnactImmediatelyAfterEndOfProtocolUpdate {
+             trigger_after: ProtocolVersionName::cuttlefish_part2(),
+         },
++        ProtocolVersionName::flounder() => EnactImmediatelyAfterEndOfProtocolUpdate {
++            trigger_after: ProtocolVersionName::eagle_ray(),
++        },
+     })
+ }
+diff --git a/core-rust/state-manager/src/protocol/protocol_updates/definitions/flounder_definition.rs b/core-rust/state-manager/src/protocol/protocol_updates/definitions/flounder_definition.rs
+new file mode 100644
+index 0000000000..c029e7cd16
+--- /dev/null
++++ b/core-rust/state-manager/src/protocol/protocol_updates/definitions/flounder_definition.rs
+@@ -0,0 +1,20 @@
++use crate::prelude::*;
++
++pub struct FlounderProtocolUpdateDefinition;
++
++impl ProtocolUpdateDefinition for FlounderProtocolUpdateDefinition {
++    type Overrides = FlounderSettings;
++
++    fn create_batch_generator(
++        &self,
++        context: ProtocolUpdateContext,
++        overrides_hash: Option<Hash>,
++        overrides: Option<Self::Overrides>,
++    ) -> Box<dyn NodeProtocolUpdateGenerator> {
++        Box::new(create_default_generator_with_scenarios(
++            context,
++            overrides_hash,
++            overrides,
++        ))
++    }
++}
+diff --git a/core-rust/state-manager/src/protocol/protocol_updates/definitions/mod.rs b/core-rust/state-manager/src/protocol/protocol_updates/definitions/mod.rs
+index 5b2c2c8f03..761f499a98 100644
+--- a/core-rust/state-manager/src/protocol/protocol_updates/definitions/mod.rs
++++ b/core-rust/state-manager/src/protocol/protocol_updates/definitions/mod.rs
+@@ -6,6 +6,7 @@ mod cuttlefish_part1_definition;
+ mod cuttlefish_part2_definition;
+ mod dugong_definition;
+ mod eagle_ray_definition;
++mod flounder_definition;
+ mod test_definition;
+ 
+ pub use anemone_definition::*;
+@@ -16,4 +17,5 @@ pub use cuttlefish_part1_definition::*;
+ pub use cuttlefish_part2_definition::*;
+ pub use dugong_definition::*;
+ pub use eagle_ray_definition::*;
++pub use flounder_definition::*;
+ pub use test_definition::*;
+diff --git a/core-rust/state-manager/src/protocol/protocol_updates/protocol_content_overrides.rs b/core-rust/state-manager/src/protocol/protocol_updates/protocol_content_overrides.rs
+index 87e701033b..7827fa8573 100644
+--- a/core-rust/state-manager/src/protocol/protocol_updates/protocol_content_overrides.rs
++++ b/core-rust/state-manager/src/protocol/protocol_updates/protocol_content_overrides.rs
+@@ -13,6 +13,7 @@ pub struct ProtocolUpdateContentOverrides {
+     cuttlefish_part1: Option<Overrides<CuttlefishPart1ProtocolUpdateDefinition>>,
+     cuttlefish_part2: Option<Overrides<CuttlefishPart2ProtocolUpdateDefinition>>,
+     eagle_ray: Option<Overrides<EagleRayProtocolUpdateDefinition>>,
++    flounder: Option<Overrides<FlounderProtocolUpdateDefinition>>,
+     custom: HashMap<ProtocolVersionName, Overrides<CustomProtocolUpdateDefinition>>,
+ }
+ 
+@@ -60,6 +61,11 @@ impl ProtocolUpdateContentOverrides {
+         self
+     }
+ 
++    pub fn with_flounder(mut self, config: Overrides<FlounderProtocolUpdateDefinition>) -> Self {
++        self.flounder = Some(config);
++        self
++    }
++
+     pub fn with_custom(
+         mut self,
+         custom_name: ProtocolVersionName,
+@@ -116,6 +122,12 @@ impl From<ProtocolUpdateContentOverrides> for RawProtocolUpdateContentOverrides
+                 scrypto_encode(&config).unwrap(),
+             );
+         }
++        if let Some(config) = value.flounder {
++            map.insert(
++                ProtocolVersionName::flounder(),
++                scrypto_encode(&config).unwrap(),
++            );
++        }
+ 
+         for (update_name, config) in value.custom {
+             if CustomProtocolUpdateDefinition::matches(update_name.as_str()) {
+-- 
+2.34.1
+
